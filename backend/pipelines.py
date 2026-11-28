@@ -221,6 +221,7 @@ class HunyuanEngine:
     def __init__(self):
         self.repo = os.environ.get("HY_MODEL", "tencent/Hunyuan3D-2")
         self.shape = self.paint = self.rembg = None
+        self.warning = None
 
     def _load_shape(self):
         if self.shape is None:
@@ -259,28 +260,37 @@ class HunyuanEngine:
         import torch
         from hy3dgen.shapegen import DegenerateFaceRemover, FaceReducer, FloaterRemover
 
-        progress(5, "Loading Hunyuan3D-2 (first run downloads the weights)")
+        progress(5, "Loading Hunyuan3D-2 (the first run downloads several GB)")
         self._load_shape()
         image = Image.open(image_path)
         progress(15, "Removing background")
-        if image.mode != "RGBA" or np.asarray(image)[..., 3].min() > 250:
+        if image.mode != "RGBA" or np.asarray(image.convert("RGBA"))[..., 3].min() > 250:
             image = self.rembg(image.convert("RGB"))
         progress(25, "Generating shape (Hunyuan3D-2)")
-        mesh = self.shape(image=image, num_inference_steps=30, octree_resolution=256,
-                          generator=torch.manual_seed(int(seed)))[0]
+        with torch.inference_mode():
+            mesh = self.shape(image=image, num_inference_steps=30, octree_resolution=256, guidance_scale=5.0,
+                              generator=torch.Generator("cuda").manual_seed(int(seed)))[0]
         progress(55, "Cleaning mesh")
         mesh = FloaterRemover()(mesh)
         mesh = DegenerateFaceRemover()(mesh)
         mesh = FaceReducer()(mesh, max_facenum=int(faces))
+        mesh.export(str(output_path))  # keep the shape even if texturing fails below
         if texture:
             progress(62, "Painting texture (Hunyuan3D-Paint)")
-            self._to(self.shape, "cpu")  # make room on a 15 GB GPU
-            self._free()
-            self._load_paint()
-            mesh = self.paint(mesh, image=image)
-            self._free()
+            try:
+                self._to(self.shape, "cpu")  # make room on a 15 GB GPU
+                self._free()
+                self._load_paint()
+                with torch.inference_mode():
+                    mesh = self.paint(mesh, image=image)
+                mesh.export(str(output_path))
+            except Exception as e:  # missing CUDA extension, out of memory, ...
+                import traceback
+                traceback.print_exc()
+                self.warning = "Texture step failed, so this is the untextured shape: " + (str(e) or type(e).__name__)[:300]
+            finally:
+                self._free()
         progress(94, "Exporting GLB")
-        mesh.export(str(output_path))
 
 
 def get_engine(name: str):

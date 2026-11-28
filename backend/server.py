@@ -13,6 +13,7 @@ Engine is chosen with FORMA3D_ENGINE:
 """
 import os
 import threading
+import traceback
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -53,10 +54,15 @@ def _run(job_id: str, params: dict):
 
     try:
         out_path = OUT / f"{job_id}.glb"
+        engine.warning = None
         engine.generate(output_path=out_path, progress=progress, **params)
-        _update(job_id, status="done", progress=100, stage="Done", result_url=f"/api/files/{job_id}.glb")
-    except Exception as e:  # report the failure to the UI
-        _update(job_id, status="failed", error=str(e), stage="Failed")
+        _update(job_id, status="done", progress=100, stage="Done", result_url=f"/api/files/{job_id}.glb",
+                warning=getattr(engine, "warning", None))
+    except Exception as e:  # report the failure to the UI, with the cause, and log the full traceback
+        traceback.print_exc()
+        tb = traceback.format_exc().strip().splitlines()
+        where = next((l.strip() for l in reversed(tb) if l.strip().startswith("File ")), "")
+        _update(job_id, status="failed", error=(f"{type(e).__name__}: {e}"[:600] + (f" | at {where}" if where else "")), stage="Failed")
 
 
 async def _read_limited(f: UploadFile) -> bytes:
@@ -68,7 +74,15 @@ async def _read_limited(f: UploadFile) -> bytes:
 
 @app.get("/api/health")
 def health():
-    return {"engine": engine.name}
+    info = {"engine": engine.name}
+    try:
+        import torch
+        if torch.cuda.is_available():
+            p = torch.cuda.get_device_properties(0)
+            info["gpu"] = f"{p.name} · {p.total_memory // 2**30} GB"
+    except Exception:
+        pass
+    return info
 
 
 @app.post("/api/generate")
@@ -101,7 +115,7 @@ async def generate(
     params = dict(image_path=img_path, mode=mode, faces=QUALITY_FACES[quality], texture=texture,
                   seed=seed, max_objects=max(2, min(12, max_objects)), mask_path=mask_path, work_dir=job_dir)
     with lock:
-        jobs[job_id] = {"status": "queued", "progress": 0, "stage": "Queued", "result_url": None, "error": None}
+        jobs[job_id] = {"status": "queued", "progress": 0, "stage": "Queued", "result_url": None, "error": None, "warning": None}
     pool.submit(_run, job_id, params)
     return {"job_id": job_id}
 

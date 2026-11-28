@@ -954,9 +954,10 @@ async function generateApi(o){
   for(;;){
     await sleep(1200);
     const j = await (await fetch(API + '/api/jobs/' + encodeURIComponent(job_id))).json();
-    if (j.status === 'failed') throw new Error(j.error || 'unknown error');
+    if (j.status === 'failed') throw Object.assign(new Error(j.error || 'unknown error'), {server: true});
     setProgress(Math.max(3, j.progress || 0), String(j.stage || j.status));
     if (j.status === 'done'){
+      if (j.warning) toast(String(j.warning), 12000);
       const url = API + j.result_url;
       const gltf = await new Promise((res, rej) => new THREE.GLTFLoader().load(url, res, undefined, rej));
       return {obj: gltf.scene, glbUrl: url};
@@ -1684,7 +1685,8 @@ async function generate(){
     setProgress(0, 'Failed');
     if (msg === 'cancelled') setProgress(0, 'Cancelled');
     else if (engine === 'cloud' && /quota|GPU/i.test(msg)) toast('Free cloud GPU limit reached. Add a free Hugging Face token (Model → AI engine), try later, or use Quick Mesh.', 9000);
-    else toast('Generation failed: ' + msg, 7000);
+    else toast('Generation failed: ' + msg, 15000);
+    if (e && e.server){ $('engineNote').textContent = 'Your GPU server reported: ' + msg + ' · Open the Colab tab and run step 5 (server log) for the full details.'; openTool('model'); }
   }finally{
     S.busy = false; $('go').disabled = !S.file;
   }
