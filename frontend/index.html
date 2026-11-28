@@ -144,6 +144,9 @@ input[type=range]{width:100%;accent-color:var(--acc);min-height:28px}
         <b>Group</b><span>Several objects or a scene → separate parts</span>
       </button>
     </div>
+    <div class="row" style="margin-top:10px;border:0"><label>Back side</label>
+      <div class="pills" id="subject" role="group" aria-label="Subject type"><button type="button" data-s="object" aria-pressed="true">Object</button><button type="button" data-s="person" aria-pressed="false">Person</button></div></div>
+    <p class="note" id="subjectNote"></p>
     <div class="group-opts" id="groupOpts">
       <div class="row"><label for="maxObj">Max objects</label><input type="number" id="maxObj" min="2" max="12" value="6"></div>
       <div class="row"><label for="maskFile">Instance mask <small>(optional)</small></label><input type="file" id="maskFile" accept="image/png" style="max-width:150px;font-size:12px"></div>
@@ -194,6 +197,7 @@ input[type=range]{width:100%;accent-color:var(--acc);min-height:28px}
       <h4>Layers <button class="mini" id="play">▶ Play build</button></h4>
       <div class="layerrow"><input type="range" id="layer" min="0" max="100" value="100" aria-label="Show model up to this height"><output id="layerOut">100%</output></div>
       <label class="part"><input type="checkbox" id="autoBuild" checked> Build layer by layer after generating</label>
+      <label class="part"><input type="checkbox" id="stagedBuild" checked> Pass through every stage: points → wire → mesh → final look</label>
     </section>
     <section>
       <h4>Parts <button class="mini" id="showAll">Show all</button></h4>
@@ -208,6 +212,8 @@ input[type=range]{width:100%;accent-color:var(--acc);min-height:28px}
       <div class="pills" id="lights"></div>
     </section>
     <section>
+      <h4>Camera</h4>
+      <div class="pills" id="views" style="margin-bottom:12px"><button type="button" data-v="front">Front</button><button type="button" data-v="side">Side</button><button type="button" data-v="back">Back</button><button type="button" data-v="top">Top</button></div>
       <h4>Scene</h4>
       <div class="pills">
         <button id="sGrid" aria-pressed="true">Grid</button>
@@ -228,7 +234,7 @@ input[type=range]{width:100%;accent-color:var(--acc);min-height:28px}
 <script>
 {
 const $ = id => document.getElementById(id);
-const S = {file:null, img:null, mode:'individual', api:false, busy:false, items:[], current:null};
+const S = {subject:'object', file:null, img:null, mode:'individual', api:false, busy:false, items:[], current:null};
 const API = (window.FORMA3D_API || '').replace(/\/$/, '');
 
 /* ---------- engine detection ---------- */
@@ -258,6 +264,17 @@ function setMode(m){
   $('groupOpts').classList.toggle('show', m === 'group');
 }
 $('mIndividual').addEventListener('click', () => setMode('individual'));
+const SUBJECT_NOTE = {
+  object: 'The back mirrors the front, which suits most objects.',
+  person: 'The back is generated smooth: back of the head and clothing, not a copy of the face.',
+};
+function setSubject(s){
+  S.subject = s;
+  [...$('subject').children].forEach(b => b.setAttribute('aria-pressed', b.dataset.s === s));
+  $('subjectNote').textContent = SUBJECT_NOTE[s] + ' (Cloud AI builds its own back.)';
+}
+$('subject').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setSubject(b.dataset.s); });
+setSubject('object');
 $('mGroup').addEventListener('click', () => setMode('group'));
 
 /* ---------- three.js viewer ---------- */
@@ -289,12 +306,16 @@ const cutRing = new THREE.Mesh(new THREE.RingGeometry(0.74, 0.76, 64), new THREE
 cutRing.rotation.x = -Math.PI/2; cutRing.visible = false; scene.add(cutRing);
 
 let model = null;
-const V = {mode:'textured', parts:[], height:1, solo:null, building:false};
+const V = {mode:'textured', userMode:'textured', stage:'', parts:[], height:1, solo:null, building:false};
 
 function resize(){
   const w = canvas.clientWidth, h = canvas.clientHeight;
   if (!w || !h) return;
-  renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
+  renderer.setSize(w, h, false);
+  // centre the model in the space left of the options panel
+  const vp = $('vpanel'), floating = !vp.classList.contains('closed') && getComputedStyle(vp).position === 'absolute';
+  const off = floating ? Math.min((vp.offsetWidth + 28) / 2, w * 0.25) : 0;
+  camera.aspect = w / h; camera.setViewOffset(w, h, off, 0, w, h);
 }
 const ro = new ResizeObserver(resize); ro.observe($('vp'));
 (function loop(){ requestAnimationFrame(loop); controls.update(); renderer.render(scene, camera); })();
@@ -328,24 +349,31 @@ function matcapTexture(){
 const C = {clippingPlanes:[clip], side:THREE.DoubleSide};
 const hidden = new THREE.MeshBasicMaterial(); hidden.visible = false;
 const MODES = [
-  ['textured', 'Textured', 'linear-gradient(135deg,#ff6a3d,#ffd36a,#3d8bff)', null],
-  ['clay',     'Clay',     'radial-gradient(circle at 35% 30%,#fff,#b9bec5)', () => new THREE.MeshStandardMaterial({...C, color:0xcfd3d8, roughness:0.85, metalness:0})],
-  ['normal',   'Normals',  'conic-gradient(#ff7f7f,#7fff7f,#7f7fff,#ff7f7f)', () => new THREE.MeshNormalMaterial(C)],
-  ['wire',     'Wireframe','repeating-linear-gradient(45deg,#ff6a3d 0 2px,transparent 2px 7px)', () => new THREE.MeshBasicMaterial({...C, color:ACC, wireframe:true})],
-  ['meshwire', 'Mesh + wire','repeating-linear-gradient(45deg,#555 0 2px,#cfd3d8 2px 7px)', () => new THREE.MeshStandardMaterial({...C, color:0xcfd3d8, roughness:0.85, polygonOffset:true, polygonOffsetFactor:1, polygonOffsetUnits:1})],
-  ['points',   'Points',   'radial-gradient(#ff6a3d 1.5px,transparent 2px) 0 0/6px 6px', () => hidden],
-  ['xray',     'X-ray',    'radial-gradient(circle,#140c0a 40%,#ff6a3d)', () => xrayMat],
-  ['height',   'Height',   'linear-gradient(0deg,#2a54d9,#2ebf8c,#ff6b3d)', () => heightMat],
-  ['matcap',   'Matcap',   'radial-gradient(circle at 35% 30%,#fff,#f0c2a8 35%,#8a4a3a 75%,#241512)', () => new THREE.MeshMatcapMaterial({...C, matcap:matcapTexture()})],
+  ['textured',  'Textured',   'linear-gradient(135deg,#ff6a3d,#ffd36a,#3d8bff)', null],
+  ['unlit',     'Base colour','linear-gradient(90deg,#ff6a3d 50%,#3d8bff 50%)', null],
+  ['clay',      'Clay',       'radial-gradient(circle at 35% 30%,#fff,#b9bec5)', () => new THREE.MeshStandardMaterial({...C, color:0xcfd3d8, roughness:0.85, metalness:0})],
+  ['mesh',      'Mesh',       'conic-gradient(from 30deg,#d9dde2 0 25%,#aab0b8 0 50%,#c3c8ce 0 75%,#959ca5 0)', () => new THREE.MeshStandardMaterial({...C, color:0xcfd3d8, roughness:0.7, metalness:0, flatShading:true})],
+  ['wire',      'Wire',       'repeating-linear-gradient(45deg,#ff6a3d 0 2px,transparent 2px 7px)', () => new THREE.MeshBasicMaterial({...C, color:ACC, wireframe:true})],
+  ['meshwire',  'Mesh + wire','repeating-linear-gradient(45deg,#555 0 2px,#cfd3d8 2px 7px)', () => new THREE.MeshStandardMaterial({...C, color:0xcfd3d8, roughness:0.85, flatShading:true, polygonOffset:true, polygonOffsetFactor:1, polygonOffsetUnits:1})],
+  ['points',    'Points',     'radial-gradient(#ff6a3d 1.5px,transparent 2px) 0 0/6px 6px', () => hidden],
+  ['normal',    'Normals',    'conic-gradient(#ff7f7f,#7fff7f,#7f7fff,#ff7f7f)', () => new THREE.MeshNormalMaterial(C)],
+  ['xray',      'X-ray',      'radial-gradient(circle,#140c0a 40%,#ff6a3d)', () => xrayMat],
+  ['height',    'Height',     'linear-gradient(0deg,#2a54d9,#2ebf8c,#ff6b3d)', () => heightMat],
+  ['matcap',    'Matcap',     'radial-gradient(circle at 35% 30%,#fff,#f0c2a8 35%,#8a4a3a 75%,#241512)', () => new THREE.MeshMatcapMaterial({...C, matcap:matcapTexture()})],
+  ['silhouette','Silhouette', '#1d2126', () => new THREE.MeshBasicMaterial({...C, color:0x1d2126})],
 ];
 const matCache = {};
 $('modes').innerHTML = MODES.map(([id, label, bg]) =>
   `<button type="button" data-mode="${id}" aria-pressed="${id === 'textured'}"><i style="background:${bg}"></i>${label}</button>`).join('');
 $('modes').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setRenderMode(b.dataset.mode); });
-function setRenderMode(m){
+function showMode(m){ // what is drawn right now (also used by the staged build)
   V.mode = m;
   [...$('modes').children].forEach(b => b.setAttribute('aria-pressed', b.dataset.mode === m));
   applyView();
+}
+function setRenderMode(m){ // the viewer's chosen look
+  if (V.building) stopBuild();
+  V.userMode = m; showMode(m);
 }
 
 function applyView(){
@@ -358,6 +386,11 @@ function applyView(){
       mats.forEach(m => { m.clippingPlanes = [clip]; m.side = THREE.DoubleSide; m.needsUpdate = true; });
     }
     if (V.mode === 'textured') mesh.material = u.orig;
+    else if (V.mode === 'unlit'){
+      if (!u.unlit){ const s = Array.isArray(u.orig) ? u.orig[0] : u.orig;
+        u.unlit = new THREE.MeshBasicMaterial({...C, map: s.map || null, color: s.color ? s.color.clone() : 0xffffff, vertexColors: !!s.vertexColors}); }
+      mesh.material = u.unlit;
+    }
     else { const f = MODES.find(x => x[0] === V.mode)[3]; mesh.material = matCache[V.mode] || (matCache[V.mode] = f()); }
     // overlay helpers share the mesh geometry and are created only when first needed
     if (V.mode === 'points' && !u.pts){
@@ -385,18 +418,31 @@ function setLayer(pct){
   cutDisc.visible = cutRing.visible = on;
   cutDisc.position.y = cutRing.position.y = y + 0.001;
 }
-$('layer').addEventListener('input', e => { V.building = false; $('play').textContent = '▶ Play build'; setLayer(+e.target.value); });
+$('layer').addEventListener('input', e => { if (V.building){ V.building = false; V.stage = ''; $('play').textContent = '▶ Play build'; showMode(V.userMode); } setLayer(+e.target.value); });
+const BUILD_STAGES = ['points', 'wire', 'mesh'];
+function stopBuild(){
+  V.building = false; V.stage = ''; $('play').textContent = '▶ Play build';
+  showMode(V.userMode); setLayer(100);
+}
 function playBuild(){
   if (!model) return;
-  if (V.building){ V.building = false; $('play').textContent = '▶ Play build'; return; }
+  if (V.building){ stopBuild(); return; }
   if (matchMedia('(prefers-reduced-motion: reduce)').matches){ setLayer(100); return; }
+  const stages = $('stagedBuild').checked ? [...BUILD_STAGES.filter(s => s !== V.userMode), V.userMode] : [V.userMode];
+  const per = stages.length > 1 ? 1300 : 2600;
   V.building = true; $('play').textContent = '■ Stop';
-  const t0 = performance.now(), dur = 2600;
+  let si = 0, t0 = performance.now();
+  V.stage = '(1/' + stages.length + ')'; showMode(stages[0]); setLayer(0);
   (function step(now){
     if (!V.building) return;
-    const t = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - t, 2);
+    const t = Math.min(1, (now - t0) / per), e = 1 - Math.pow(1 - t, 2);
     setLayer(e * 100);
-    if (t < 1) requestAnimationFrame(step); else { V.building = false; $('play').textContent = '▶ Play build'; }
+    if (t >= 1){
+      si++;
+      if (si >= stages.length){ V.building = false; V.stage = ''; $('play').textContent = '▶ Play build'; showMode(V.userMode); return; }
+      t0 = now; V.stage = '(' + (si+1) + '/' + stages.length + ')'; showMode(stages[si]); setLayer(0);
+    }
+    requestAnimationFrame(step);
   })(t0);
 }
 $('play').addEventListener('click', playBuild);
@@ -476,14 +522,22 @@ function updateStats(){
   let tris = 0, verts = 0, shown = 0;
   V.parts.forEach(({mesh}) => { if (!mesh.visible) return; shown++; const g = mesh.geometry;
     tris += g.index ? g.index.count/3 : g.attributes.position.count/3; verts += g.attributes.position.count; });
-  const label = MODES.find(m => m[0] === V.mode)[1];
+  const label = (V.building ? 'Building · ' : '') + MODES.find(m => m[0] === V.mode)[1] + (V.building ? ' ' + V.stage : '');
   $('stats').style.display = 'block';
   $('stats').innerHTML = '<b>' + Math.round(tris).toLocaleString() + '</b> triangles · <b>' + verts.toLocaleString() + '</b> vertices · <b>' + shown + '/' + V.parts.length + '</b> parts · ' + label;
 }
+const VIEWS = {front:[0, 0.5, 2.5], side:[2.5, 0.5, 0], back:[0, 0.5, -2.5], top:[0, 2.7, 0.01]};
+$('views').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  controls.autoRotate = false; $('tRotate').setAttribute('aria-pressed', false);
+  const [x, y, z] = VIEWS[b.dataset.v], cy = V.height / 2;
+  camera.position.set(x, y + cy, z); controls.target.set(0, cy, 0); controls.update();
+});
 function resetView(){ camera.position.set(1.6, 1.1, 2.2); controls.target.set(0, 0.45, 0); controls.update(); }
 
-$('tPanel').addEventListener('click', () => { const open = $('vpanel').classList.toggle('closed') === false; $('tPanel').setAttribute('aria-pressed', open); });
+$('tPanel').addEventListener('click', () => { const open = $('vpanel').classList.toggle('closed') === false; $('tPanel').setAttribute('aria-pressed', open); resize(); });
 if (innerWidth > 860 && innerWidth < 1000){ $('vpanel').classList.add('closed'); $('tPanel').setAttribute('aria-pressed', 'false'); }
+resize();
 $('tRotate').addEventListener('click', () => { controls.autoRotate = !controls.autoRotate; $('tRotate').setAttribute('aria-pressed', controls.autoRotate); });
 $('tReset').addEventListener('click', resetView);
 $('tDl').addEventListener('click', download);
@@ -556,7 +610,7 @@ async function generate(){
   S.busy = true; $('go').disabled = true; $('go').textContent = 'Generating…';
   const engine = $('engine').value;
   try{
-    const opts = {mode:S.mode, quality:$('quality').value, texture:$('texture').checked, seed:+$('seed').value || 0, maxObjects:+$('maxObj').value || 6};
+    const opts = {subject:S.subject, mode:S.mode, quality:$('quality').value, texture:$('texture').checked, seed:+$('seed').value || 0, maxObjects:+$('maxObj').value || 6};
     let obj, glbUrl = null;
     if (engine === 'server') ({obj, glbUrl} = await generateApi(opts));
     else if (engine === 'cloud') ({obj, glbUrl} = await generateCloud(opts));
@@ -696,12 +750,15 @@ async function generateLocalAI(o){
   const mask = await aiMask(W, H);
   setProgress(72, 'Estimating depth');
   const dep = await DEPTH($('preview').src);
-  const dd = rawToGrid(dep.depth, W, H), depth = new Float32Array(W*H);
-  for (let i = 0; i < W*H; i++) depth[i] = dd[i*4] / 255;
+  const dd = rawToGrid(dep.depth, W, H), raw = new Float32Array(W*H);
+  for (let i = 0; i < W*H; i++) raw[i] = dd[i*4] / 255;
+  const depth = blurField(raw, W, H, 1), smooth = blurField(raw, W, H, Math.max(3, Math.round(W / 24)));
   setProgress(85, o.mode === 'group' ? 'Building parts' : 'Building mesh');
-  return buildRelief(o, W, H, mask, (i, t, part) => {
-    const z = (depth[i] - part.dmin) / Math.max(part.dmax - part.dmin, 1e-3);
-    return [0.05 + 0.30 * z + 0.06 * t, -(0.06 + 0.10 * t)];
+  return buildRelief(o, W, H, mask, (i, p, part) => {
+    const n = v => (v - part.dmin) / Math.max(part.dmax - part.dmin, 1e-3);
+    const front = p * (0.05 + 0.13 * n(depth[i]));
+    const back = o.subject === 'person' ? p * (0.05 + 0.09 * n(smooth[i])) : front;
+    return [front, -back];
   }, depth);
 }
 
@@ -714,7 +771,10 @@ async function generateDemo(o){
   const mask = cornerMask(d, W, H), lum = new Float32Array(W*H);
   for (let i = 0; i < W*H; i++) lum[i] = (0.3*d[i*4] + 0.59*d[i*4+1] + 0.11*d[i*4+2]) / 255;
   setProgress(60, 'Building mesh'); await sleep(250);
-  return buildRelief(o, W, H, mask, (i, t) => [0.12*t + 0.03*lum[i]*t, -0.12*t], null);
+  return buildRelief(o, W, H, mask, (i, p) => {
+    const front = p * (0.12 + 0.03 * lum[i]);
+    return [front, -(o.subject === 'person' ? p * 0.12 : front)];
+  }, null);
 }
 
 /* ---- shared helpers ---- */
@@ -745,8 +805,59 @@ function components(mask, W, H, maxN){
   const keep = sizes.map((s,i) => [s,i]).slice(1).filter(([s]) => s > W*H*0.004).sort((a,b) => b[0]-a[0]).slice(0, maxN).map(v => v[1]);
   return {lab, keep};
 }
-// Builds one relief mesh per kept region. heightFn(i, t, part) -> [frontZ, backZ] in units of model height.
-function buildRelief(o, W, H, mask, heightFn, depth){
+function blurField(f, W, H, r){ // separable box blur, run twice
+  let a = Float32Array.from(f), b = new Float32Array(W*H);
+  for (let pass = 0; pass < 2; pass++){
+    for (let y = 0; y < H; y++){ let s = 0, n = 0;
+      for (let x = -r; x < W + r; x++){
+        if (x + r < W){ s += a[y*W + x + r]; n++; }
+        if (x - r - 1 >= 0){ s -= a[y*W + x - r - 1]; n--; }
+        if (x >= 0 && x < W) b[y*W + x] = s / n;
+      } }
+    for (let x = 0; x < W; x++){ let s = 0, n = 0;
+      for (let y = -r; y < H + r; y++){
+        if (y + r < H){ s += b[(y + r)*W + x]; n++; }
+        if (y - r - 1 >= 0){ s -= b[(y - r - 1)*W + x]; n--; }
+        if (y >= 0 && y < H) a[y*W + x] = s / n;
+      } }
+  }
+  return a;
+}
+function cleanMask(mask, W, H){ // close pinholes, drop 1-pixel whiskers that become spikes
+  const m = Uint8Array.from(mask), out = new Uint8Array(W*H);
+  for (let y = 1; y < H-1; y++) for (let x = 1; x < W-1; x++){
+    const i = y*W+x, n = m[i-1] + m[i+1] + m[i-W] + m[i+W] + m[i-W-1] + m[i-W+1] + m[i+W-1] + m[i+W+1];
+    out[i] = m[i] ? (n >= 3 ? 1 : 0) : (n >= 6 ? 1 : 0);
+  }
+  return out;
+}
+// Back-side texture for people: soft clothing colours and hair instead of a mirrored face.
+function personBack(front, W, H, lab, keep){
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const cx = cv.getContext('2d'); cx.filter = 'blur(' + Math.max(2, Math.round(W / 40)) + 'px) brightness(0.88)';
+  cx.drawImage(front, 0, 0); cx.filter = 'none';
+  const img = cx.getImageData(0, 0, W, H), d = img.data;
+  keep.forEach(id => {
+    let y0 = H, y1 = 0;
+    for (let i = 0; i < W*H; i++) if (lab[i] === id){ const y = (i / W) | 0; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    const headEnd = y0 + Math.round((y1 - y0) * 0.17), px = [];
+    for (let y = y0; y <= headEnd; y++) for (let x = 0; x < W; x++){ const i = y*W+x; if (lab[i] === id) px.push([d[i*4] + d[i*4+1] + d[i*4+2], i]); }
+    if (!px.length) return;
+    px.sort((a, b) => a[0] - b[0]);
+    const dark = px.slice(0, Math.max(1, Math.round(px.length * 0.35))), hair = [0,1,2].map(c => dark.reduce((s, p) => s + d[p[1]*4+c], 0) / dark.length);
+    for (let y = y0; y <= headEnd; y++){
+      const w = Math.min(1, (headEnd - y) / Math.max(1, (headEnd - y0) * 0.3));
+      for (let x = 0; x < W; x++){ const i = y*W+x; if (lab[i] !== id) continue;
+        for (let c = 0; c < 3; c++) d[i*4+c] = d[i*4+c] * (1 - w) + hair[c] * w; }
+    }
+  });
+  cx.putImageData(img, 0, 0);
+  return cv;
+}
+// One closed, rounded mesh per kept region. heightFn(i, p, part) -> [frontZ, backZ] as a fraction of the part's size;
+// p is a round profile that is 0 on the outline, so front and back meet there and the shape is sealed.
+function buildRelief(o, W, H, mask0, heightFn, depth){
+  const mask = cleanMask(mask0, W, H);
   const {lab, keep: k0} = components(mask, W, H, o.mode === 'group' ? o.maxObjects : 1e9);
   if (!k0.length) throw new Error('No object found. Try an image with a plainer background.');
   let keep = k0;
@@ -762,17 +873,34 @@ function buildRelief(o, W, H, mask, heightFn, depth){
       dist[i] = Math.min(dist[i], a+1, b+1);
     }
   }
-  const tex = new THREE.CanvasTexture(drawTo(W, H).canvas); tex.encoding = THREE.sRGBEncoding;
-  const group = new THREE.Group(), sx = 1 / Math.max(W, H), scale = H * sx;
+  // texture atlas: front image on the left half, back image on the right half
+  const front = drawTo(W, H).canvas;
+  const atlas = document.createElement('canvas'); atlas.width = W * 2; atlas.height = H;
+  const ax = atlas.getContext('2d');
+  ax.drawImage(front, 0, 0);
+  // the back half is stored mirrored, because the back surface is seen from behind
+  ax.save(); ax.translate(W * 2, 0); ax.scale(-1, 1);
+  ax.drawImage(o.subject === 'person' ? personBack(front, W, H, lab, keep) : front, 0, 0);
+  ax.restore();
+  const tex = new THREE.CanvasTexture(atlas); tex.encoding = THREE.sRGBEncoding;
+  const group = new THREE.Group(), sx = 1 / Math.max(W, H);
   keep.forEach((id, gi) => {
-    let maxD = 1, dmin = 1, dmax = 0;
-    for (let i = 0; i < W*H; i++) if (lab[i] === id){ if (dist[i] > maxD) maxD = dist[i]; if (depth){ dmin = Math.min(dmin, depth[i]); dmax = Math.max(dmax, depth[i]); } }
-    const part = {dmin, dmax};
+    let maxD = 1, dmin = 1, dmax = 0, bx0 = W, bx1 = 0, by0 = H, by1 = 0;
+    for (let i = 0; i < W*H; i++) if (lab[i] === id){
+      const x = i % W, y = (i / W) | 0;
+      if (dist[i] > maxD) maxD = dist[i];
+      if (x < bx0) bx0 = x; if (x > bx1) bx1 = x; if (y < by0) by0 = y; if (y > by1) by1 = y;
+      if (depth){ dmin = Math.min(dmin, depth[i]); dmax = Math.max(dmax, depth[i]); }
+    }
+    const part = {dmin, dmax}, size = Math.max(bx1 - bx0, by1 - by0, 1) * sx;
     const pos = [], uv = [], idx = [], fr = new Int32Array(W*H).fill(-1), bk = new Int32Array(W*H).fill(-1);
-    const add = (x, y, z) => { pos.push((x - W/2)*sx, (H - y)*sx, z*scale); uv.push(x/(W-1), 1 - y/(H-1)); return pos.length/3 - 1; };
+    const add = (x, y, z, u) => { pos.push((x - W/2)*sx, (H - y)*sx, z*size); uv.push(u, 1 - (y + 0.5)/H); return pos.length/3 - 1; };
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++){ const i = y*W+x; if (lab[i] !== id) continue;
-      const t = Math.sqrt(dist[i]/maxD), [zf, zb] = heightFn(i, t, part);
-      fr[i] = add(x, y, zf); bk[i] = add(x, y, zb); }
+      const t = Math.min(1, (dist[i] - 1) / Math.max(1, Math.min(maxD - 1, 12))); // 0 on the outline
+      const p = Math.sqrt(1 - (1 - t) * (1 - t));                               // round profile
+      const [zf, zb] = heightFn(i, p, part);
+      fr[i] = add(x, y, zf, (x + 0.5) / (2*W));
+      bk[i] = add(x, y, zb, 1 - (x + 0.5) / (2*W)); }
     for (let y = 0; y < H-1; y++) for (let x = 0; x < W-1; x++){
       const a = y*W+x, b = a+1, c = a+W, e = c+1;
       if (fr[a]>=0 && fr[b]>=0 && fr[c]>=0 && fr[e]>=0){
