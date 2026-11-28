@@ -942,27 +942,59 @@ $('go').addEventListener('click', generate);
 function setProgress(p, label){ $('prog').classList.add('show'); $('barFill').style.width = p + '%'; $('pct').textContent = Math.round(p) + '%'; $('stage').textContent = label; }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
+async function fetchRetry(url, opts, label, tries){ // the free tunnel drops the odd request: retry instead of failing
+  let last;
+  for (let i = 0; i < tries; i++){
+    try{ const r = await fetch(url, opts); if (r.status >= 500 && r.status !== 501) throw new Error('HTTP ' + r.status); return r; }
+    catch(e){ last = e; if (label) $('stage').textContent = label + ' · connection hiccup, retrying (' + (i + 1) + ')'; await sleep(Math.min(15000, 2000 * (i + 1))); }
+  }
+  throw new Error('Lost contact with your GPU server (' + (last && last.message || last) + '). Check the Colab tab is still running.');
+}
+async function pollJob(job_id){
+  try{ localStorage.setItem('f3d_job', JSON.stringify({id: job_id, api: API, t: Date.now()})); }catch(_){}
+  const t0 = Date.now();
+  for(;;){
+    await sleep(2000);
+    const j = await (await fetchRetry(API + '/api/jobs/' + encodeURIComponent(job_id), {cache:'no-store'}, 'Generating', 20)).json();
+    if (j.status === 'failed'){ try{ localStorage.removeItem('f3d_job'); }catch(_){} throw Object.assign(new Error(j.error || 'unknown error'), {server: true}); }
+    const mins = Math.floor((Date.now() - t0) / 60000);
+    setProgress(Math.max(3, j.progress || 0), String(j.stage || j.status) + (mins ? ' · ' + mins + ' min' : ''));
+    if (j.status === 'done'){
+      try{ localStorage.removeItem('f3d_job'); }catch(_){}
+      if (j.warning) toast(String(j.warning), 12000);
+      const url = API + j.result_url;
+      const blob = await (await fetchRetry(url, {}, 'Downloading model', 6)).blob();
+      const obj = await parseModel(blob, 'glb');
+      return {obj, glbUrl: url, blob};
+    }
+  }
+}
 async function generateApi(o){
   const fd = new FormData();
   fd.append('image', S.file); fd.append('mode', o.mode === 'group' ? 'group' : 'individual'); fd.append('quality', o.quality);
   fd.append('texture', o.texture); fd.append('seed', o.seed); fd.append('max_objects', o.maxObjects);
   const mask = $('maskFile').files[0]; if (o.mode === 'group' && mask) fd.append('mask', mask);
-  setProgress(2, 'Uploading');
-  const r = await fetch(API + '/api/generate', {method:'POST', body:fd});
+  setProgress(2, 'Uploading to your GPU');
+  const r = await fetchRetry(API + '/api/generate', {method:'POST', body:fd}, 'Uploading', 3);
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
   const {job_id} = await r.json();
-  for(;;){
-    await sleep(1200);
-    const j = await (await fetch(API + '/api/jobs/' + encodeURIComponent(job_id))).json();
-    if (j.status === 'failed') throw Object.assign(new Error(j.error || 'unknown error'), {server: true});
-    setProgress(Math.max(3, j.progress || 0), String(j.stage || j.status));
-    if (j.status === 'done'){
-      if (j.warning) toast(String(j.warning), 12000);
-      const url = API + j.result_url;
-      const gltf = await new Promise((res, rej) => new THREE.GLTFLoader().load(url, res, undefined, rej));
-      return {obj: gltf.scene, glbUrl: url};
-    }
-  }
+  return await pollJob(job_id);
+}
+// pick up a job that was still running on the GPU when the page lost contact
+async function resumeJob(){
+  let p = null; try{ p = JSON.parse(localStorage.getItem('f3d_job') || 'null'); }catch(_){}
+  if (!p || p.api !== API || Date.now() - p.t > 6 * 3600e3 || S.busy) return;
+  try{ const j = await (await fetch(API + '/api/jobs/' + encodeURIComponent(p.id), {cache:'no-store'})).json(); if (!j || !j.status) return; }catch(_){ return; }
+  toast('Picking up the model your GPU was still making…', 6000);
+  S.busy = true; $('go').disabled = true; startCloud(); waitTile(true);
+  try{
+    const {obj, blob} = await pollJob(p.id);
+    stopCloud(); waitTile(false); showModel(obj); setLayer(100);
+    await saveAsset({name:'Recovered model', engine:'server', mode:'individual'}, obj, blob);
+    if ($('autoBuild').checked){ V.building = false; playBuild(); }
+    setProgress(100, 'Done');
+  }catch(e){ stopCloud(); waitTile(false); toast('Could not recover the job: ' + (e.message || e), 9000); }
+  finally{ S.busy = false; $('go').disabled = !S.file; }
 }
 
 /* ---------- engines ---------- */
@@ -994,6 +1026,7 @@ function useServer(j){
   $('serverUrl').value = API; $('serverNote').textContent = 'Connected · engine: ' + String(j.engine) + '. HD Model uses your GPU.';
   $('engineNote').textContent = j.engine === 'mock' ? 'Your backend is in mock mode. Set FORMA3D_ENGINE=hunyuan on a GPU server for real AI models.' : '';
   setEngineUI(); syncTabsServer();
+  setTimeout(resumeJob, 500);
 }
 async function detect(){
   let saved = null; try{ saved = localStorage.getItem('f3d_engine'); }catch(_){}
@@ -1660,7 +1693,8 @@ async function generate(){
   startCloud(); waitTile(true);
   try{
     let obj, glbUrl = null, cloudMesh = null, usedEngine = engine;
-    if (engine === 'server') ({obj, glbUrl} = await generateApi(opts));
+    let srvBlob = null;
+    if (engine === 'server') ({obj, glbUrl, blob: srvBlob} = await generateApi(opts));
     else if (engine === 'cloud'){
       try{ let via; ({obj, glbUrl, cloudMesh, via} = await generateCloud(opts)); S.lastVia = via; }
       catch(ce){
@@ -1674,7 +1708,7 @@ async function generate(){
     else obj = await generateDemo(opts);
     stopCloud(); waitTile(false);
     showModel(obj); setLayer(100);
-    const blob = glbUrl ? await fetch(glbUrl).then(r => r.blob()).catch(() => null) : null;
+    const blob = srvBlob || (glbUrl ? await fetch(glbUrl).then(r => r.blob()).catch(() => null) : null);
     const it = await saveAsset({name: (S.file.name || 'image').replace(/\.[^.]+$/, ''), engine: usedEngine, via: usedEngine === 'cloud' ? S.lastVia : null, mode:opts.mode, srcFile:S.file}, obj, blob);
     it.cloudMesh = cloudMesh;
     if ($('autoBuild').checked){ V.building = false; playBuild(); }

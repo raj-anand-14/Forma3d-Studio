@@ -114,6 +114,8 @@ class MockEngine:
     def generate(self, *, image_path, mode, faces, texture, seed, max_objects, mask_path, work_dir, output_path, progress):
         img = Image.open(image_path)
         progress(15, "Removing background")
+        import time
+        time.sleep(float(os.environ.get("FORMA3D_MOCK_DELAY", "0")))  # lets you test long jobs without a GPU
         fg = foreground_mask(img)
         progress(35, "Finding objects" if mode == "group" else "Estimating shape")
         labels = (np.asarray(Image.open(mask_path).convert("L").resize(img.size, Image.NEAREST)) if mask_path
