@@ -221,7 +221,11 @@ class HunyuanEngine:
     name = "hunyuan"
 
     def __init__(self):
-        self.repo = os.environ.get("HY_MODEL", "tencent/Hunyuan3D-2")
+        # mini-turbo (0.6B) is what Tencent's own api_server uses by default: low RAM, fast, good quality.
+        # For the full model: HY_MODEL=tencent/Hunyuan3D-2 HY_SUBFOLDER=hunyuan3d-dit-v2-0-turbo (needs more RAM).
+        self.repo = os.environ.get("HY_MODEL", "tencent/Hunyuan3D-2mini")
+        self.subfolder = os.environ.get("HY_SUBFOLDER", "hunyuan3d-dit-v2-mini-turbo")
+        self.turbo = "turbo" in self.subfolder
         self.shape = self.paint = self.rembg = None
         self.warning = None
 
@@ -230,13 +234,23 @@ class HunyuanEngine:
             from hy3dgen.rembg import BackgroundRemover
             from hy3dgen.shapegen import Hunyuan3DDiTFlowMatchingPipeline
             self.rembg = BackgroundRemover()
-            self.shape = Hunyuan3DDiTFlowMatchingPipeline.from_pretrained(self.repo)
+            print(f"[forma3d] loading {self.repo}/{self.subfolder} onto the GPU", flush=True)
+            self.shape = Hunyuan3DDiTFlowMatchingPipeline.from_pretrained(
+                self.repo, subfolder=self.subfolder, use_safetensors=True, device="cuda")
+            if self.turbo:
+                try:
+                    self.shape.enable_flashvdm(mc_algo="mc")  # much faster mesh extraction
+                except Exception as e:
+                    print("[forma3d] flashvdm not enabled:", e, flush=True)
+            print("[forma3d] shape model ready", flush=True)
         self._to(self.shape, "cuda")
 
     def _load_paint(self):
         if self.paint is None:
             from hy3dgen.texgen import Hunyuan3DPaintPipeline
+            print("[forma3d] loading the texture model (first time downloads several GB)", flush=True)
             self.paint = Hunyuan3DPaintPipeline.from_pretrained("tencent/Hunyuan3D-2")
+            print("[forma3d] texture model ready", flush=True)
         if hasattr(self.paint, "enable_model_cpu_offload"):
             try:
                 self.paint.enable_model_cpu_offload()
@@ -262,7 +276,7 @@ class HunyuanEngine:
         import torch
         from hy3dgen.shapegen import DegenerateFaceRemover, FaceReducer, FloaterRemover
 
-        progress(5, "Loading Hunyuan3D-2 (the first run downloads several GB)")
+        progress(5, "Loading Hunyuan3D-2 (first run: download + load, a few minutes)")
         self._load_shape()
         image = Image.open(image_path)
         progress(15, "Removing background")
@@ -270,8 +284,10 @@ class HunyuanEngine:
             image = self.rembg(image.convert("RGB"))
         progress(25, "Generating shape (Hunyuan3D-2)")
         with torch.inference_mode():
-            mesh = self.shape(image=image, num_inference_steps=30, octree_resolution=256, guidance_scale=5.0,
+            mesh = self.shape(image=image, num_inference_steps=5 if self.turbo else 30, octree_resolution=380,
+                              guidance_scale=5.0, num_chunks=20000, mc_algo="mc",
                               generator=torch.Generator("cuda").manual_seed(int(seed)))[0]
+        print("[forma3d] shape generated", flush=True)
         progress(55, "Cleaning mesh")
         mesh = FloaterRemover()(mesh)
         mesh = DegenerateFaceRemover()(mesh)
