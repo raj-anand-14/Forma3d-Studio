@@ -12,4 +12,5 @@ fast-simplification
 
 # GPU mode (FORMA3D_ENGINE=triposg) also needs the requirements of
 # third_party/TripoSG and third_party/MIDI-3D (see setup_gpu.sh), plus:
-# torch (CUDA build), huggingface_hub
+# torch (CUDA build), huggingface_hub<1.0, transformers==4.49.0, diffusers==0.32.2
+# (Hunyuan3D-2 weights need the transformers 4.x layer names)
