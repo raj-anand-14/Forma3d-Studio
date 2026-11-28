@@ -245,6 +245,36 @@ class HunyuanEngine:
             print("[forma3d] shape model ready", flush=True)
         self._to(self.shape, "cuda")
 
+    def _paint(self, image, output_path, work_dir, progress):
+        """Texture in a child process; on failure keep the shape and explain why."""
+        import shutil
+        import subprocess
+        subject = work_dir / "subject.png"
+        image.save(subject)
+        textured = work_dir / "textured.glb"
+        # give the painter all the memory: drop the shape model (it reloads from disk next time)
+        self.shape = self.rembg = None
+        self._free()
+        progress(62, "Painting texture (Hunyuan3D-Paint, separate process)")
+        worker = Path(__file__).with_name("paint_worker.py")
+        proc = subprocess.Popen([sys.executable, "-u", str(worker), str(output_path), str(subject), str(textured)],
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        tail = []
+        for line in proc.stdout:
+            print(line, end="", flush=True)
+            tail = (tail + [line.strip()])[-15:]
+            if line.startswith("[paint] painting"):
+                progress(75, "Painting texture")
+        code = proc.wait()
+        if code == 0 and textured.exists():
+            shutil.copyfile(textured, output_path)
+            return
+        if code in (-9, 137):
+            why = "it ran out of memory (free Colab limit). Try Detail: Draft, or a GPU with more RAM"
+        else:
+            why = next((l for l in reversed(tail) if l and not l.startswith("[")), f"exit code {code}")[:300]
+        self.warning = "Texture painting failed, so this is the untextured shape: " + why
+
     def _load_paint(self):
         if self.paint is None:
             from hy3dgen.texgen import Hunyuan3DPaintPipeline
@@ -267,10 +297,13 @@ class HunyuanEngine:
     @staticmethod
     def _free():
         import gc
-        import torch
         gc.collect()
-        if torch.cuda.is_available():
-            torch.cuda.empty_cache()
+        try:
+            import torch
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+        except Exception:
+            pass
 
     def generate(self, *, image_path, mode, faces, texture, seed, max_objects, mask_path, work_dir, output_path, progress):
         import torch
@@ -294,20 +327,7 @@ class HunyuanEngine:
         mesh = FaceReducer()(mesh, max_facenum=int(faces))
         mesh.export(str(output_path))  # keep the shape even if texturing fails below
         if texture:
-            progress(62, "Painting texture (Hunyuan3D-Paint)")
-            try:
-                self._to(self.shape, "cpu")  # make room on a 15 GB GPU
-                self._free()
-                self._load_paint()
-                with torch.inference_mode():
-                    mesh = self.paint(mesh, image=image)
-                mesh.export(str(output_path))
-            except Exception as e:  # missing CUDA extension, out of memory, ...
-                import traceback
-                traceback.print_exc()
-                self.warning = "Texture step failed, so this is the untextured shape: " + (str(e) or type(e).__name__)[:300]
-            finally:
-                self._free()
+            self._paint(image, output_path, Path(work_dir), progress)
         progress(94, "Exporting GLB")
 
 
