@@ -56,6 +56,14 @@ MIDI-3D needs an *instance mask*: a PNG where each object's pixels have its own 
 ### Textures
 TripoSG and MIDI-3D produce **geometry**. The *Texture* switch colours the mesh by projecting your photo from the front. That's quick, but the back of the object isn't painted properly. For full textures, add a texturing model such as [MV-Adapter](https://github.com/huanngzh/MV-Adapter) in `colour_from_image()`.
 
+## Workspace features
+
+- **Views:** Solid, Textured, Normal · smooth/flat shading · PBR on/off with metallic and roughness · styles: Unlit, Cartoon (toon + outline), Sketch (hatching), Hologram · 16 render modes in total
+- **Canvas:** environment presets (Studio, Sunset, Night, Neon, White), HDR reflections, exposure, lighting presets, camera views and field of view, reset camera, grid, axis gizmo, Topology / Faces / Vertices readout
+- **Segmentation:** *Custom* (type a prompt such as "separate the man and the woman"; the words are parsed into parts, found in the input image with CLIPSeg, and the mesh is cut to match) or *Auto* (connected pieces or spatial clusters)
+- **Topology:** triangle or quad-dominant (triangle pairing); OBJ export keeps the quads · retopology (simplify) · Smart UV unwrap
+- **Actions:** undo/redo (Ctrl+Z / Ctrl+Y), regenerate, 3D print check (watertight, open and non-manifold edges, size in mm, volume) with scaled STL export, favourites, export GLB / OBJ / STL / PNG
+
 ## API
 
 ```
