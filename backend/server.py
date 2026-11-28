@@ -9,6 +9,7 @@
 Engine is chosen with FORMA3D_ENGINE:
   mock     (default) CPU-only relief mesh, for UI development
   triposg  TripoSG for Individual, MIDI-3D for Group (needs an NVIDIA GPU)
+  hunyuan  Hunyuan3D-2 shape + texture (needs an NVIDIA GPU; free on Google Colab)
 """
 import os
 import threading

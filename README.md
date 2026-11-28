@@ -56,6 +56,16 @@ MIDI-3D needs an *instance mask*: a PNG where each object's pixels have its own 
 ### Textures
 TripoSG and MIDI-3D produce **geometry**. The *Texture* switch colours the mesh by projecting your photo from the front. That's quick, but the back of the object isn't painted properly. For full textures, add a texturing model such as [MV-Adapter](https://github.com/huanngzh/MV-Adapter) in `colour_from_image()`.
 
+## Free realistic models (no paid services)
+
+| Route | Quality | Limit | Setup |
+|---|---|---|---|
+| **Google Colab GPU** ([open notebook](https://colab.research.google.com/github/raj-anand-14/Forma3d-Studio/blob/main/colab/Forma3D_GPU_Server.ipynb)) | Hunyuan3D-2 shape + texture | none per day; Colab sessions last a few hours | Runtime → T4 GPU → Run all → click the link it prints |
+| **Hugging Face Spaces** | TRELLIS, Hunyuan3D-2, TripoSG, Stable Fast 3D | about 3 runs / 5 GPU-min a day with a free account (2 min without) | Paste a free Read token in Settings |
+| **In-browser Quick Mesh** | front-facing relief | none | nothing |
+
+The notebook runs `backend/server.py` with `FORMA3D_ENGINE=hunyuan` and exposes it through a free Cloudflare quick tunnel. Opening the printed link (`…/frontend/?server=https://…trycloudflare.com`) connects the studio, and **HD Model** then uses that GPU.
+
 ## Workspace features
 
 - **Views:** Solid, Textured, Normal · smooth/flat shading · PBR on/off with metallic and roughness · styles: Unlit, Cartoon (toon + outline), Sketch (hatching), Hologram · 16 render modes in total

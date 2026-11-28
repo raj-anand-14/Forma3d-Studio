@@ -275,7 +275,7 @@ textarea{font:inherit;font-size:14px;color:var(--ink);background:rgba(0,0,0,.3);
           <select id="engine"><option value="cloud">Cloud AI · HD models</option><option value="local">In-browser AI</option><option value="basic">Basic demo</option><option value="server" id="optServer" hidden>Your server</option></select></div>
         <p class="note" id="engineHelp" style="padding:4px 0 10px"></p>
         <div class="row" id="cloudRow"><label for="cloudModel">Cloud model</label>
-          <select id="cloudModel"><option value="auto">Auto · best available</option><option value="triposg">TripoSG · VAST / Tripo</option><option value="trellis">TRELLIS · Microsoft</option><option value="hunyuan">Hunyuan3D-2 · Tencent</option><option value="sf3d">Stable Fast 3D · Stability</option></select></div>
+          <select id="cloudModel"><option value="auto">Auto · most realistic first</option><option value="triposg">TripoSG · VAST / Tripo</option><option value="trellis">TRELLIS · Microsoft</option><option value="hunyuan">Hunyuan3D-2 · Tencent</option><option value="sf3d">Stable Fast 3D · Stability</option></select></div>
         <div class="row" id="tokenRow"><label for="hfToken">HF token</label><input type="password" id="hfToken" placeholder="hf_… (optional)" autocomplete="off" spellcheck="false"></div>
       </details>
       <p class="note" id="engineNote"></p>
@@ -381,6 +381,19 @@ textarea{font:inherit;font-size:14px;color:var(--ink);background:rgba(0,0,0,.3);
         <div class="row"><label for="autoBuild">Build after generating</label><span class="switch"><input type="checkbox" id="autoBuild" checked><i></i></span></div>
         <div class="row"><label for="stagedBuild">Show every stage</label><span class="switch"><input type="checkbox" id="stagedBuild" checked><i></i></span></div>
       </div>
+      <div class="box" style="padding:12px">
+        <p class="note" style="color:var(--ink);font-weight:600;margin-bottom:6px">Your free GPU server (Google Colab)</p>
+        <p class="note" style="margin-bottom:10px">Realistic textured models with no daily limit: run the free notebook, then it connects here automatically.</p>
+        <a class="btn violet full" style="display:block;margin-bottom:8px" target="_blank" rel="noopener" href="https://colab.research.google.com/github/raj-anand-14/Forma3d-Studio/blob/main/colab/Forma3D_GPU_Server.ipynb">Open the free Colab notebook</a>
+        <div style="display:flex;gap:6px"><input type="text" id="serverUrl" placeholder="https://….trycloudflare.com" style="flex:1;font-size:13px" spellcheck="false"><button class="btn" id="serverGo">Connect</button></div>
+        <p class="note" id="serverNote" style="margin-top:6px"></p>
+      </div>
+      <div class="box" style="padding:12px">
+        <p class="note" style="color:var(--ink);font-weight:600;margin-bottom:6px">Free Hugging Face account</p>
+        <p class="note" style="margin-bottom:10px">Gives about 3 HD generations a day on Hugging Face's free GPUs. Create a <b>Read</b> token at huggingface.co/settings/tokens.</p>
+        <div style="display:flex;gap:6px"><input type="password" id="hfToken2" placeholder="hf_…" style="flex:1;font-size:13px" autocomplete="off"><button class="btn" id="hfCheck">Check</button></div>
+        <p class="note" id="hfNote" style="margin-top:6px"></p>
+      </div>
       <button class="btn full" id="clearAssets">Clear saved assets</button>
       <p class="note">Assets are saved only in this browser (IndexedDB). Nothing is uploaded except to the AI engine you choose.</p>
     </section>
@@ -485,6 +498,17 @@ textarea{font:inherit;font-size:14px;color:var(--ink);background:rgba(0,0,0,.3);
   <p class="note" id="printAdvice" style="color:#e7e4ff"></p>
   <button class="btn" id="printStl">Export STL at this size</button>
 </div></div>
+<div class="modal" id="choiceModal" role="dialog" aria-modal="true" aria-labelledby="choiceTitle"><div class="mbox">
+  <h3 id="choiceTitle">HD model couldn't run</h3>
+  <p class="note" id="choiceWhy" style="color:#e7e4ff"></p>
+  <section><h5>Get realistic HD models for free</h5><ul>
+    <li><b>Free Colab GPU</b>: no daily limit. Run the notebook, then click its link.</li>
+    <li><b>Free Hugging Face account</b>: about 3 HD models a day. Add a Read token.</li></ul></section>
+  <button class="btn" id="chColab">Open the free Colab notebook</button>
+  <button class="btn" id="chToken" style="background:rgba(255,255,255,.18);color:#fff">Add a free Hugging Face token</button>
+  <button class="btn" id="chQuick" style="background:transparent;color:#fff;border:1px solid rgba(255,255,255,.4)">Make a Quick Mesh now (lower quality)</button>
+  <button class="btn" id="chCancel" style="background:transparent;color:#e7e4ff;border:0">Cancel</button>
+</div></div>
 <div class="modal" id="helpModal" role="dialog" aria-modal="true" aria-labelledby="helpTitle"><div class="mbox">
   <h3 id="helpTitle">View models <button class="mini" id="helpClose" style="color:#fff;border-color:rgba(255,255,255,.4)">✕</button></h3>
   <section><h5>Rotate</h5><ul><li>Left-click and drag</li><li>One finger drag on touch screens</li></ul></section>
@@ -509,7 +533,13 @@ textarea{font:inherit;font-size:14px;color:var(--ink);background:rgba(0,0,0,.3);
 {
 const $ = id => document.getElementById(id);
 const S = {subject:'object', file:null, img:null, mode:'individual', api:false, busy:false, items:[], current:null};
-const API = (window.FORMA3D_API || '').replace(/\/$/, '');
+let API = '';
+(() => {
+  let saved = ''; try{ saved = localStorage.getItem('f3d_server') || ''; }catch(_){}
+  const q = new URLSearchParams(location.search).get('server');
+  if (q && /^https:\/\//.test(q)){ saved = q; try{ localStorage.setItem('f3d_server', q); }catch(_){} history.replaceState(null, '', location.pathname); }
+  API = (saved || window.FORMA3D_API || '').replace(/\/$/, '');
+})();
 
 /* ---------- engine detection ---------- */
 /* ---------- upload ---------- */
@@ -936,7 +966,7 @@ async function detect(){
     $('dot').classList.add('on');
     $('modeTxt').textContent = 'Ready · no server needed';
   }
-  setEngineUI(); syncTabs();
+  setEngineUI(); syncTabsServer();
 }
 
 /* ---- Cloud AI: Tripo's open models on Hugging Face Spaces ---- */
@@ -1008,7 +1038,7 @@ async function generateCloud(o){
     setProgress(96, 'Downloading model');
     return {obj: await loadGlb(url), glbUrl: url, cloudMesh: null, via: 'MIDI-3D'};
   }
-  const pick = $('cloudModel').value, order = pick === 'auto' ? ['triposg', 'trellis', 'hunyuan', 'sf3d'] : [pick];
+  const pick = $('cloudModel').value, order = pick === 'auto' ? ['trellis', 'hunyuan', 'triposg', 'sf3d'] : [pick];
   const fails = [];
   for (const key of order){
     const M = CLOUD[key], set = {};
@@ -1022,7 +1052,11 @@ async function generateCloud(o){
     }catch(e){
       const msg = String(e && e.message ? e.message : e);
       fails.push(M.name + ': ' + msg.slice(0, 90));
-      if (/quota/i.test(msg)) break; // the free GPU allowance is shared by all these models
+      if (/quota/i.test(msg)){ // the allowance is shared, but a cheaper model may still fit in what is left
+        const m = msg.match(/(\d+)s requested vs\.? (\d+)s left/);
+        if (!m || +m[2] < 30) break;
+        toast(M.name + ' needs more GPU time than is left today (' + m[2] + 's). Trying a lighter model…', 5000); continue;
+      }
       if (order.length > 1) toast(M.name + ' failed (' + msg.slice(0, 60) + '). Trying the next model…', 5000);
     }
   }
@@ -1577,7 +1611,8 @@ async function generate(){
       try{ let via; ({obj, glbUrl, cloudMesh, via} = await generateCloud(opts)); S.lastVia = via; }
       catch(ce){
         S.lastVia = null;
-        toast((ce.quota ? 'Free cloud GPU allowance used up' : 'Cloud models are unavailable right now') + ', so a Quick Mesh is being made on your device instead. ' + (ce.quota ? 'Add a free Hugging Face token (Model → AI engine) to keep using HD models.' : 'Details: ' + ce.message), 12000);
+        const pick = await askChoice((ce.quota ? 'The free Hugging Face GPU allowance is used up for today' + ($('hfToken').value.trim() ? '.' : ' (no account connected: about 2 minutes a day).') : 'The cloud models failed.') + ' Details: ' + ce.message);
+        if (pick !== 'quick') throw new Error('cancelled');
         usedEngine = 'local'; obj = await generateLocalAI(opts);
       }
     }
@@ -1594,7 +1629,8 @@ async function generate(){
     stopCloud(); waitTile(false);
     const msg = String(e && e.message ? e.message : e);
     setProgress(0, 'Failed');
-    if (engine === 'cloud' && /quota|GPU/i.test(msg)) toast('Free cloud GPU limit reached. Add a free Hugging Face token (Model → AI engine), try later, or use Quick Mesh.', 9000);
+    if (msg === 'cancelled') setProgress(0, 'Cancelled');
+    else if (engine === 'cloud' && /quota|GPU/i.test(msg)) toast('Free cloud GPU limit reached. Add a free Hugging Face token (Model → AI engine), try later, or use Quick Mesh.', 9000);
     else toast('Generation failed: ' + msg, 7000);
   }finally{
     S.busy = false; $('go').disabled = !S.file;
@@ -2129,6 +2165,46 @@ function persist(it){ const rec = Object.assign({}, it); delete rec.obj; dbDo('r
 let favOnly = false;
 $('afAll').addEventListener('click', () => { favOnly = false; $('afAll').setAttribute('aria-pressed', true); $('afFav').setAttribute('aria-pressed', false); renderAssets(); });
 $('afFav').addEventListener('click', () => { favOnly = true; $('afAll').setAttribute('aria-pressed', false); $('afFav').setAttribute('aria-pressed', true); renderAssets(); });
+
+/* ---- free GPU server + HF account ---- */
+function askChoice(why){
+  $('choiceWhy').textContent = why;
+  $('choiceModal').classList.add('on');
+  return new Promise(res => {
+    const done = v => { $('choiceModal').classList.remove('on'); ['chColab','chToken','chQuick','chCancel'].forEach(id => $(id).onclick = null); res(v); };
+    $('chColab').onclick = () => { window.open('https://colab.research.google.com/github/raj-anand-14/Forma3d-Studio/blob/main/colab/Forma3D_GPU_Server.ipynb', '_blank', 'noopener'); done('colab'); };
+    $('chToken').onclick = () => { openTool('settings'); $('hfToken2').focus(); done('token'); };
+    $('chQuick').onclick = () => done('quick');
+    $('chCancel').onclick = () => done('cancel');
+  });
+}
+async function connectServer(url){
+  url = (url || '').trim().replace(/\/$/, '');
+  if (!/^https?:\/\//.test(url)){ $('serverNote').textContent = 'Paste the https://….trycloudflare.com link from the notebook.'; return false; }
+  $('serverNote').textContent = 'Connecting…';
+  try{
+    const j = await (await fetch(url + '/api/health', {cache:'no-store'})).json();
+    API = url; try{ localStorage.setItem('f3d_server', url); }catch(_){}
+    S.api = true; $('optServer').hidden = false; $('engine').value = 'server'; $('engine').dispatchEvent(new Event('change'));
+    $('serverNote').textContent = 'Connected · engine: ' + String(j.engine) + '. HD Model now uses your GPU.';
+    $('modeTxt').textContent = 'GPU server: ' + String(j.engine); $('dot').classList.add('on');
+    return true;
+  }catch(e){ $('serverNote').textContent = 'Could not reach that server. Is the notebook still running?'; return false; }
+}
+$('serverGo').addEventListener('click', () => connectServer($('serverUrl').value));
+if (API) $('serverUrl').value = API;
+$('hfToken2').value = $('hfToken').value;
+$('hfCheck').addEventListener('click', async () => {
+  const t = $('hfToken2').value.trim(); $('hfToken').value = t; try{ localStorage.setItem('f3d_hf', t); }catch(_){}
+  if (!/^hf_/.test(t)){ $('hfNote').textContent = 'Tokens start with hf_.'; return; }
+  $('hfNote').textContent = 'Checking…';
+  try{ const r = await fetch('https://huggingface.co/api/whoami-v2', {headers:{Authorization:'Bearer ' + t}}); const j = await r.json();
+    $('hfNote').textContent = r.ok ? 'Connected as ' + String(j.name) + '. HD models now use your free daily allowance.' : 'That token was rejected. Create a new Read token.'; }
+  catch(e){ $('hfNote').textContent = 'Saved. (Could not verify it from the browser, but it will be used.)'; }
+});
+// HD tab follows the GPU server when one is connected
+function syncTabsServer(){ const hd = $('qualityTabs').children[0]; hd.dataset.e = S.api ? 'server' : 'cloud'; hd.textContent = S.api ? 'HD Model · GPU' : 'HD Model'; syncTabs(); }
+$('engine').addEventListener('change', syncTabsServer);
 
 /* ================= start ================= */
 syncTabs(); loadSavedAssets(); syncRef(); syncHist();
