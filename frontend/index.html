@@ -1,0 +1,679 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Forma3D Studio</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a focused creative studio tool, calm and confident, like a shipped product.
+   IDEA: a photographer's light box — the image goes in on the left, the object stands lit on a turntable on the right.
+   PICTURE: the live 3D viewport with a grid floor, filling most of the screen.
+   COLOUR and TYPE: graphite ground, white ink, one coral accent for actions; Sora for titles, Inter for UI.
+   LAYOUT: 360px control rail + full-height viewport; history strip under the viewport; stacks below 860px. */
+:root{color-scheme:light dark;
+--bg:light-dark(#eef0f3,#111316);--panel:light-dark(#ffffff,#1a1d21);--panel2:light-dark(#f5f6f8,#22262b);
+--line:light-dark(#dde1e6,#2c3137);--ink:light-dark(#15181c,#f2f4f6);--mute:light-dark(#5b636d,#9aa3ad);
+--acc:#ff6a3d;--acc-ink:#fff;--view:light-dark(#e3e6ea,#0c0e10)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+header{display:flex;align-items:center;gap:12px;padding:12px 20px;border-bottom:1px solid var(--line);background:var(--panel)}
+.logo{width:28px;height:28px}
+h1{font:700 18px/1 Sora,Inter,sans-serif;margin:0}
+.mode-chip{margin-left:auto;font-size:13px;color:var(--mute);display:flex;align-items:center;gap:8px}
+.dot{width:8px;height:8px;border-radius:50%;background:#9aa3ad}.dot.on{background:#2fbf71}
+.app{display:grid;grid-template-columns:360px minmax(0,1fr);height:calc(100% - 53px)}
+aside{background:var(--panel);border-right:1px solid var(--line);overflow-y:auto;padding:20px;display:flex;flex-direction:column;gap:22px}
+.step h2{font:600 13px/1.2 Inter,sans-serif;color:var(--mute);margin:0 0 10px}
+.drop{position:relative;border:1.5px dashed var(--line);border-radius:14px;background:var(--panel2);min-height:190px;display:grid;place-items:center;text-align:center;cursor:pointer;overflow:hidden;transition:border-color .2s}
+.drop:hover,.drop.over{border-color:var(--acc)}
+.drop img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:var(--panel2)}
+.drop p{margin:6px 0 0;color:var(--mute);font-size:13px}
+.drop strong{font-weight:600}
+.drop input{display:none}
+.clear{position:absolute;top:8px;right:8px;z-index:2;border:0;border-radius:8px;background:rgba(0,0,0,.55);color:#fff;font-size:12px;padding:6px 10px;cursor:pointer;display:none}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.seg button{all:unset;cursor:pointer;border:1.5px solid var(--line);border-radius:12px;padding:12px;background:var(--panel2);display:flex;flex-direction:column;gap:6px;min-height:44px}
+.seg button svg{width:34px;height:26px}
+.seg button b{font-weight:600}.seg button span{font-size:12.5px;color:var(--mute);line-height:1.35}
+.seg button[aria-pressed=true]{border-color:var(--acc);box-shadow:0 0 0 3px color-mix(in srgb,var(--acc) 20%,transparent)}
+.seg button:focus-visible,.btn:focus-visible,select:focus-visible,.tool:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.group-opts{margin-top:10px;display:none;font-size:13px;color:var(--mute)}
+.group-opts.show{display:block}
+.row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}
+.row:last-child{border:0}
+label{font-size:14px}
+select,input[type=number]{font:inherit;font-size:16px;color:var(--ink);background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:8px 10px;min-height:40px}
+input[type=number]{width:110px}
+.switch{position:relative;width:44px;height:26px;flex:none}
+.switch input{opacity:0;position:absolute;inset:0;margin:0;cursor:pointer}
+.switch i{position:absolute;inset:0;border-radius:20px;background:var(--line);transition:.2s;pointer-events:none}
+.switch i::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:.2s}
+.switch input:checked+i{background:var(--acc)}.switch input:checked+i::after{left:21px}
+.btn{all:unset;box-sizing:border-box;cursor:pointer;text-align:center;border-radius:12px;padding:13px 16px;font-weight:600;min-height:48px}
+.primary{background:var(--acc);color:var(--acc-ink);width:100%}
+.primary[disabled]{opacity:.45;cursor:not-allowed}
+.progress{display:none;gap:6px;flex-direction:column}
+.progress.show{display:flex}
+.bar{height:8px;border-radius:8px;background:var(--panel2);overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:var(--acc);transition:width .3s}
+.stage{font-size:13px;color:var(--mute);display:flex;justify-content:space-between}
+.note{font-size:12.5px;color:var(--mute);margin:0}
+main{display:grid;grid-template-rows:minmax(0,1fr) auto;background:var(--view);position:relative}
+.viewport{position:relative;overflow:hidden}
+.viewport canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.empty{position:absolute;inset:0;display:grid;place-items:center;text-align:center;pointer-events:none;color:var(--mute)}
+.empty h3{font:700 clamp(22px,3vw,34px)/1.1 Sora,sans-serif;color:var(--ink);margin:14px 0 6px;text-wrap:balance}
+.empty svg{width:120px;height:120px}
+.tools{position:absolute;top:14px;right:14px;display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.tool{all:unset;cursor:pointer;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:9px 12px;font-size:13px;font-weight:500;min-height:24px}
+.tool[aria-pressed=true]{border-color:var(--acc);color:var(--acc)}
+.stats{position:absolute;left:14px;bottom:14px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 12px;font-size:12.5px;color:var(--mute);display:none}
+.stats b{color:var(--ink);font-weight:600}
+.tools.left{right:auto;left:14px}
+.vpanel{position:absolute;top:14px;right:14px;width:272px;max-height:calc(100% - 118px);overflow-y:auto;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:14px;box-shadow:0 10px 30px rgba(0,0,0,.12);z-index:2}
+.vpanel.closed{display:none}
+.vpanel h4{margin:0 0 8px;font:600 12.5px/1.2 Inter,sans-serif;color:var(--mute);display:flex;justify-content:space-between;align-items:center}
+.modes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.modes button{all:unset;cursor:pointer;text-align:center;border:1px solid var(--line);border-radius:10px;padding:8px 2px 6px;font-size:11.5px;background:var(--panel2);display:flex;flex-direction:column;align-items:center;gap:4px;min-height:44px}
+.modes button i{width:26px;height:26px;border-radius:50%;display:block}
+.modes button[aria-pressed=true]{border-color:var(--acc);color:var(--acc);font-weight:600}
+.modes button:focus-visible,.mini:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+input[type=range]{width:100%;accent-color:var(--acc);min-height:28px}
+.mini{all:unset;cursor:pointer;font-size:12px;font-weight:600;color:var(--acc);padding:4px 8px;border:1px solid var(--line);border-radius:8px}
+.layerrow{display:flex;align-items:center;gap:10px}
+.layerrow output{font-size:12px;color:var(--mute);width:42px;text-align:right;flex:none}
+.parts{display:flex;flex-direction:column;gap:4px;max-height:170px;overflow-y:auto}
+.part{display:flex;align-items:center;gap:8px;font-size:13px;padding:4px 2px}
+.part input{width:18px;height:18px;accent-color:var(--acc);margin:0}
+.part button{all:unset;cursor:pointer;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.part button.solo{color:var(--acc);font-weight:600}
+.sw{width:12px;height:12px;border-radius:4px;flex:none}
+.pills{display:flex;gap:6px;flex-wrap:wrap}
+.pills button{all:unset;cursor:pointer;font-size:12.5px;border:1px solid var(--line);border-radius:20px;padding:6px 11px;background:var(--panel2)}
+.pills button[aria-pressed=true]{border-color:var(--acc);color:var(--acc)}
+.muted{font-size:12px;color:var(--mute);margin:0}
+@media(max-width:860px){.vpanel{position:static;width:auto;max-height:none;border-radius:0;border-width:1px 0 0;box-shadow:none}}
+.history{border-top:1px solid var(--line);background:var(--panel);padding:12px 16px;display:flex;gap:10px;overflow-x:auto;min-height:88px;align-items:center}
+.history .h{flex:none;width:64px;height:64px;border-radius:10px;border:1.5px solid var(--line);overflow:hidden;cursor:pointer;position:relative;background:var(--panel2);padding:0}
+.history .h.on{border-color:var(--acc)}
+.history .h img{width:100%;height:100%;object-fit:cover}
+.history .h span{position:absolute;left:4px;bottom:4px;background:rgba(0,0,0,.6);color:#fff;font-size:10px;border-radius:5px;padding:1px 5px}
+.history .ph{color:var(--mute);font-size:13px}
+.toast{position:absolute;left:50%;top:16px;transform:translateX(-50%);background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 14px;font-size:13px;display:none;max-width:90%;z-index:3}
+@media(max-width:860px){.app{grid-template-columns:1fr;height:auto}aside{border-right:0;border-bottom:1px solid var(--line)}main{grid-template-rows:62vh auto auto}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3 28 10v12L16 29 4 22V10z" fill="#ff6a3d"/><path d="M16 3v26M4 10l12 7 12-7" stroke="#fff" stroke-width="1.6" fill="none" opacity=".8"/></svg>
+  <h1>Forma3D Studio</h1>
+  <div class="mode-chip"><span class="dot" id="dot"></span><span id="modeTxt">Checking engine…</span></div>
+</header>
+
+<div class="app">
+<aside>
+  <section class="step">
+    <h2>1 · Upload an image</h2>
+    <label class="drop" id="drop" for="file">
+      <button class="clear" id="clear" type="button">Remove</button>
+      <img id="preview" alt="" hidden>
+      <div id="dropTxt">
+        <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M12 16V4m0 0-4 4m4-4 4 4"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
+        <div><strong>Drop an image</strong> or tap to browse</div>
+        <p>PNG, JPG or WEBP · up to 20 MB<br>Plain backgrounds give the cleanest result</p>
+      </div>
+      <input type="file" id="file" accept="image/png,image/jpeg,image/webp">
+    </label>
+  </section>
+
+  <section class="step">
+    <h2>2 · What's in the image?</h2>
+    <div class="seg" role="group" aria-label="Generation type">
+      <button type="button" id="mIndividual" aria-pressed="true">
+        <svg viewBox="0 0 34 26" aria-hidden="true"><path d="M17 3 25 8v9l-8 5-8-5V8z" fill="#ff6a3d"/><ellipse cx="17" cy="23.5" rx="9" ry="1.6" fill="currentColor" opacity=".2"/></svg>
+        <b>Individual</b><span>One object or character → one model</span>
+      </button>
+      <button type="button" id="mGroup" aria-pressed="false">
+        <svg viewBox="0 0 34 26" aria-hidden="true"><path d="M9 7 14 10v6l-5 3-5-3v-6z" fill="#ff6a3d"/><path d="M24 4l6 3.5v7L24 18l-6-3.5v-7z" fill="#ff6a3d" opacity=".7"/><path d="M17 13l4 2.3v4.6L17 22l-4-2.1v-4.6z" fill="#ff6a3d" opacity=".45"/><ellipse cx="17" cy="23.8" rx="14" ry="1.6" fill="currentColor" opacity=".2"/></svg>
+        <b>Group</b><span>Several objects or a scene → separate parts</span>
+      </button>
+    </div>
+    <div class="group-opts" id="groupOpts">
+      <div class="row"><label for="maxObj">Max objects</label><input type="number" id="maxObj" min="2" max="12" value="6"></div>
+      <div class="row"><label for="maskFile">Instance mask <small>(optional)</small></label><input type="file" id="maskFile" accept="image/png" style="max-width:150px;font-size:12px"></div>
+      <p class="note">Without a mask, objects are split automatically. Works best when they don't overlap.</p>
+    </div>
+  </section>
+
+  <section class="step">
+    <h2>3 · Settings</h2>
+    <div class="row"><label for="quality">Detail</label>
+      <select id="quality"><option value="low">Draft · 10k faces</option><option value="medium" selected>Standard · 50k faces</option><option value="high">High · 200k faces</option></select></div>
+    <div class="row"><label for="texture">Texture</label><span class="switch"><input type="checkbox" id="texture" checked><i></i></span></div>
+    <div class="row"><label for="seed">Seed</label><input type="number" id="seed" value="42" min="0"></div>
+  </section>
+
+  <button class="btn primary" id="go" disabled>Generate 3D model</button>
+  <div class="progress" id="prog"><div class="bar"><i id="barFill"></i></div><div class="stage"><span id="stage">Queued</span><span id="pct">0%</span></div></div>
+  <p class="note" id="engineNote"></p>
+</aside>
+
+<main>
+  <div class="viewport" id="vp">
+    <canvas id="c"></canvas>
+    <div class="empty" id="empty"><div>
+      <svg viewBox="0 0 120 120" aria-hidden="true"><ellipse cx="60" cy="100" rx="40" ry="7" fill="currentColor" opacity=".15"/><path d="M60 18 92 36v36L60 90 28 72V36z" fill="none" stroke="currentColor" stroke-width="2" opacity=".5"/><path d="M60 18v72M28 36l32 18 32-18" fill="none" stroke="currentColor" stroke-width="2" opacity=".3"/></svg>
+      <h3>Your model appears here</h3><div>Upload an image, choose Individual or Group, then generate.</div>
+    </div></div>
+    <div class="tools left">
+      <button class="tool" id="tPanel" aria-pressed="true">View options</button>
+      <button class="tool" id="tRotate" aria-pressed="true">Auto-rotate</button>
+      <button class="tool" id="tReset">Reset view</button>
+      <button class="tool" id="tShot">Screenshot</button>
+      <button class="tool" id="tDl">Download GLB</button>
+    </div>
+    <div class="stats" id="stats"></div>
+    <div class="toast" id="toast"></div>
+  </div>
+  <div class="vpanel" id="vpanel">
+    <section>
+      <h4>Render mode</h4>
+      <div class="modes" id="modes"></div>
+    </section>
+    <section>
+      <h4>Layers <button class="mini" id="play">▶ Play build</button></h4>
+      <div class="layerrow"><input type="range" id="layer" min="0" max="100" value="100" aria-label="Show model up to this height"><output id="layerOut">100%</output></div>
+      <label class="part"><input type="checkbox" id="autoBuild" checked> Build layer by layer after generating</label>
+    </section>
+    <section>
+      <h4>Parts <button class="mini" id="showAll">Show all</button></h4>
+      <div class="parts" id="parts"><p class="muted">Generate a model to see its parts.</p></div>
+      <div id="explodeWrap" hidden>
+        <h4 style="margin-top:10px">Explode</h4>
+        <input type="range" id="explode" min="0" max="100" value="0" aria-label="Spread parts apart">
+      </div>
+    </section>
+    <section>
+      <h4>Lighting</h4>
+      <div class="pills" id="lights"></div>
+    </section>
+    <section>
+      <h4>Scene</h4>
+      <div class="pills">
+        <button id="sGrid" aria-pressed="true">Grid</button>
+        <button id="sShadow" aria-pressed="true">Shadow</button>
+        <button id="sBox" aria-pressed="false">Bounding box</button>
+      </div>
+    </section>
+  </div>
+  <div class="history" id="history"><span class="ph">Your generations will be listed here.</span></div>
+</main>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/exporters/GLTFExporter.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const S = {file:null, img:null, mode:'individual', api:false, busy:false, items:[], current:null};
+const API = (window.FORMA3D_API || '').replace(/\/$/, '');
+
+/* ---------- engine detection ---------- */
+async function detect(){
+  try{
+    const r = await fetch(API + '/api/health', {cache:'no-store'});
+    const j = await r.json();
+    S.api = true;
+    $('dot').classList.add('on');
+    $('modeTxt').textContent = 'Engine: ' + String(j.engine || 'connected');
+    $('engineNote').textContent = j.engine === 'mock' ? 'Backend is in mock mode — set FORMA3D_ENGINE=triposg on a GPU server for real AI models.' : '';
+  }catch(e){
+    S.api = false;
+    $('modeTxt').textContent = 'Demo mode (no backend)';
+    $('engineNote').textContent = 'Demo mode builds a quick relief model in your browser. Connect the Python backend for real TripoSG / MIDI-3D output.';
+  }
+}
+
+/* ---------- upload ---------- */
+const drop = $('drop');
+['dragenter','dragover'].forEach(ev => drop.addEventListener(ev, e => {e.preventDefault(); drop.classList.add('over');}));
+['dragleave','drop'].forEach(ev => drop.addEventListener(ev, e => {e.preventDefault(); drop.classList.remove('over');}));
+drop.addEventListener('drop', e => { const f = e.dataTransfer.files[0]; if (f) setFile(f); });
+$('file').addEventListener('change', e => { const f = e.target.files[0]; if (f) setFile(f); });
+$('clear').addEventListener('click', e => { e.preventDefault(); S.file = null; S.img = null; $('preview').hidden = true; $('dropTxt').hidden = false; $('clear').style.display = 'none'; $('file').value=''; $('go').disabled = true; });
+
+function setFile(f){
+  if (!/^image\/(png|jpeg|webp)$/.test(f.type)) return toast('Please choose a PNG, JPG or WEBP image.');
+  if (f.size > 20*1024*1024) return toast('That image is over 20 MB.');
+  S.file = f;
+  const url = URL.createObjectURL(f);
+  const im = new Image();
+  im.onload = () => { S.img = im; $('preview').src = url; $('preview').hidden = false; $('dropTxt').hidden = true; $('clear').style.display = 'block'; $('go').disabled = S.busy; };
+  im.src = url;
+}
+
+/* ---------- mode ---------- */
+function setMode(m){
+  S.mode = m;
+  $('mIndividual').setAttribute('aria-pressed', m === 'individual');
+  $('mGroup').setAttribute('aria-pressed', m === 'group');
+  $('groupOpts').classList.toggle('show', m === 'group');
+}
+$('mIndividual').addEventListener('click', () => setMode('individual'));
+$('mGroup').addEventListener('click', () => setMode('group'));
+
+/* ---------- three.js viewer ---------- */
+const ACC = 0xff6a3d;
+const canvas = $('c');
+const renderer = new THREE.WebGLRenderer({canvas, antialias:true, alpha:true, preserveDrawingBuffer:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.outputEncoding = THREE.sRGBEncoding;
+renderer.localClippingEnabled = true;
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(40, 1, 0.01, 100);
+camera.position.set(1.6, 1.1, 2.2);
+const controls = new THREE.OrbitControls(camera, canvas);
+controls.enableDamping = true; controls.autoRotate = true; controls.autoRotateSpeed = 1.4;
+controls.target.set(0, 0.45, 0);
+const hemi = new THREE.HemisphereLight(0xffffff, 0x444a55, 0.9); scene.add(hemi);
+const key = new THREE.DirectionalLight(0xffffff, 0.9); key.position.set(2, 3, 2); scene.add(key);
+const rim = new THREE.DirectionalLight(0xffd2c2, 0.4); rim.position.set(-2, 1.5, -2); scene.add(rim);
+const grid = new THREE.GridHelper(4, 24, 0x888888, 0x888888);
+grid.material.opacity = 0.18; grid.material.transparent = true; scene.add(grid);
+const shadow = new THREE.Mesh(new THREE.CircleGeometry(0.55, 48), new THREE.MeshBasicMaterial({color:0x000000, transparent:true, opacity:0.08}));
+shadow.rotation.x = -Math.PI/2; shadow.position.y = 0.002; scene.add(shadow);
+const boxHelper = new THREE.Box3Helper(new THREE.Box3(), ACC); boxHelper.visible = false; scene.add(boxHelper);
+// layer cut: keep everything below the plane
+const clip = new THREE.Plane(new THREE.Vector3(0, -1, 0), 10);
+const cutDisc = new THREE.Mesh(new THREE.CircleGeometry(0.75, 64), new THREE.MeshBasicMaterial({color:ACC, transparent:true, opacity:0.14, side:THREE.DoubleSide, depthWrite:false}));
+cutDisc.rotation.x = -Math.PI/2; cutDisc.visible = false; scene.add(cutDisc);
+const cutRing = new THREE.Mesh(new THREE.RingGeometry(0.74, 0.76, 64), new THREE.MeshBasicMaterial({color:ACC, side:THREE.DoubleSide}));
+cutRing.rotation.x = -Math.PI/2; cutRing.visible = false; scene.add(cutRing);
+
+let model = null;
+const V = {mode:'textured', parts:[], height:1, solo:null, building:false};
+
+function resize(){
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  if (!w || !h) return;
+  renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
+}
+const ro = new ResizeObserver(resize); ro.observe($('vp'));
+(function loop(){ requestAnimationFrame(loop); controls.update(); renderer.render(scene, camera); })();
+
+/* ---- render modes ---- */
+const VS = (decl, body) => [decl, '#include <clipping_planes_pars_vertex>', 'void main(){', '#include <begin_vertex>', '#include <project_vertex>', body, '#include <clipping_planes_vertex>', '}'].join('\n');
+const FS = (decl, body) => [decl, '#include <clipping_planes_pars_fragment>', 'void main(){', '#include <clipping_planes_fragment>', body, '}'].join('\n');
+const xrayMat = new THREE.ShaderMaterial({
+  uniforms:{color:{value:new THREE.Color(ACC)}}, transparent:true, depthWrite:false, side:THREE.DoubleSide, clipping:true, clippingPlanes:[clip],
+  vertexShader: VS('varying vec3 vN; varying vec3 vV;', 'vN = normalize(normalMatrix * normal); vV = normalize(-mvPosition.xyz);'),
+  fragmentShader: FS('uniform vec3 color; varying vec3 vN; varying vec3 vV;',
+    'float f = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 2.2); gl_FragColor = vec4(color * (0.45 + 0.8 * f), 0.22 + 0.75 * f);')
+});
+const heightMat = new THREE.ShaderMaterial({
+  uniforms:{uMax:{value:1}}, side:THREE.DoubleSide, clipping:true, clippingPlanes:[clip],
+  vertexShader: VS('varying float vY; varying vec3 vN;', 'vY = (modelMatrix * vec4(position, 1.0)).y; vN = normalize(normalMatrix * normal);'),
+  fragmentShader: FS('uniform float uMax; varying float vY; varying vec3 vN;', [
+    'float t = clamp(vY / uMax, 0.0, 1.0);',
+    'vec3 c = t < 0.5 ? mix(vec3(0.16,0.33,0.85), vec3(0.18,0.75,0.55), t*2.0) : mix(vec3(0.18,0.75,0.55), vec3(1.0,0.42,0.24), t*2.0-1.0);',
+    'float l = 0.55 + 0.45 * max(dot(normalize(vN), normalize(vec3(0.3,0.8,0.6))), 0.0);',
+    'float bands = 0.92 + 0.08 * step(0.5, fract(t * 24.0));',
+    'gl_FragColor = vec4(c * l * bands, 1.0);'].join('\n'))
+});
+function matcapTexture(){
+  const cv = document.createElement('canvas'); cv.width = cv.height = 256;
+  const g = cv.getContext('2d'), gr = g.createRadialGradient(96, 84, 10, 128, 128, 128);
+  gr.addColorStop(0, '#ffffff'); gr.addColorStop(0.35, '#f0c2a8'); gr.addColorStop(0.75, '#8a4a3a'); gr.addColorStop(1, '#241512');
+  g.fillStyle = gr; g.fillRect(0, 0, 256, 256);
+  const t = new THREE.CanvasTexture(cv); t.encoding = THREE.sRGBEncoding; return t;
+}
+const C = {clippingPlanes:[clip], side:THREE.DoubleSide};
+const hidden = new THREE.MeshBasicMaterial(); hidden.visible = false;
+const MODES = [
+  ['textured', 'Textured', 'linear-gradient(135deg,#ff6a3d,#ffd36a,#3d8bff)', null],
+  ['clay',     'Clay',     'radial-gradient(circle at 35% 30%,#fff,#b9bec5)', () => new THREE.MeshStandardMaterial({...C, color:0xcfd3d8, roughness:0.85, metalness:0})],
+  ['normal',   'Normals',  'conic-gradient(#ff7f7f,#7fff7f,#7f7fff,#ff7f7f)', () => new THREE.MeshNormalMaterial(C)],
+  ['wire',     'Wireframe','repeating-linear-gradient(45deg,#ff6a3d 0 2px,transparent 2px 7px)', () => new THREE.MeshBasicMaterial({...C, color:ACC, wireframe:true})],
+  ['meshwire', 'Mesh + wire','repeating-linear-gradient(45deg,#555 0 2px,#cfd3d8 2px 7px)', () => new THREE.MeshStandardMaterial({...C, color:0xcfd3d8, roughness:0.85, polygonOffset:true, polygonOffsetFactor:1, polygonOffsetUnits:1})],
+  ['points',   'Points',   'radial-gradient(#ff6a3d 1.5px,transparent 2px) 0 0/6px 6px', () => hidden],
+  ['xray',     'X-ray',    'radial-gradient(circle,#140c0a 40%,#ff6a3d)', () => xrayMat],
+  ['height',   'Height',   'linear-gradient(0deg,#2a54d9,#2ebf8c,#ff6b3d)', () => heightMat],
+  ['matcap',   'Matcap',   'radial-gradient(circle at 35% 30%,#fff,#f0c2a8 35%,#8a4a3a 75%,#241512)', () => new THREE.MeshMatcapMaterial({...C, matcap:matcapTexture()})],
+];
+const matCache = {};
+$('modes').innerHTML = MODES.map(([id, label, bg]) =>
+  `<button type="button" data-mode="${id}" aria-pressed="${id === 'textured'}"><i style="background:${bg}"></i>${label}</button>`).join('');
+$('modes').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setRenderMode(b.dataset.mode); });
+function setRenderMode(m){
+  V.mode = m;
+  [...$('modes').children].forEach(b => b.setAttribute('aria-pressed', b.dataset.mode === m));
+  applyView();
+}
+
+function applyView(){
+  if (!model) return;
+  V.parts.forEach(({mesh}) => {
+    const u = mesh.userData;
+    if (!u.orig){
+      u.orig = mesh.material;
+      const mats = Array.isArray(u.orig) ? u.orig : [u.orig];
+      mats.forEach(m => { m.clippingPlanes = [clip]; m.side = THREE.DoubleSide; m.needsUpdate = true; });
+    }
+    if (V.mode === 'textured') mesh.material = u.orig;
+    else { const f = MODES.find(x => x[0] === V.mode)[3]; mesh.material = matCache[V.mode] || (matCache[V.mode] = f()); }
+    // overlay helpers share the mesh geometry and are created only when first needed
+    if (V.mode === 'points' && !u.pts){
+      const hasCol = !!mesh.geometry.attributes.color;
+      u.pts = new THREE.Points(mesh.geometry, new THREE.PointsMaterial({size:0.012, color: hasCol ? 0xffffff : ACC, vertexColors:hasCol, clippingPlanes:[clip]}));
+      mesh.add(u.pts);
+    }
+    if (V.mode === 'meshwire' && !u.wf){
+      u.wf = new THREE.Mesh(mesh.geometry, new THREE.MeshBasicMaterial({color:0x2a2f36, wireframe:true, transparent:true, opacity:0.35, clippingPlanes:[clip]}));
+      u.wf.userData.helper = true; mesh.add(u.wf);
+    }
+    if (u.pts) u.pts.visible = V.mode === 'points';
+    if (u.wf) u.wf.visible = V.mode === 'meshwire';
+  });
+  heightMat.uniforms.uMax.value = V.height;
+  updateStats();
+}
+
+/* ---- layers (height cut) ---- */
+function setLayer(pct){
+  $('layer').value = pct; $('layerOut').textContent = Math.round(pct) + '%';
+  const y = V.height * pct / 100;
+  clip.constant = pct >= 100 ? 10 : y;
+  const on = pct < 100 && !!model;
+  cutDisc.visible = cutRing.visible = on;
+  cutDisc.position.y = cutRing.position.y = y + 0.001;
+}
+$('layer').addEventListener('input', e => { V.building = false; $('play').textContent = '▶ Play build'; setLayer(+e.target.value); });
+function playBuild(){
+  if (!model) return;
+  if (V.building){ V.building = false; $('play').textContent = '▶ Play build'; return; }
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches){ setLayer(100); return; }
+  V.building = true; $('play').textContent = '■ Stop';
+  const t0 = performance.now(), dur = 2600;
+  (function step(now){
+    if (!V.building) return;
+    const t = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - t, 2);
+    setLayer(e * 100);
+    if (t < 1) requestAnimationFrame(step); else { V.building = false; $('play').textContent = '▶ Play build'; }
+  })(t0);
+}
+$('play').addEventListener('click', playBuild);
+
+/* ---- parts ---- */
+const PART_COLORS = ['#ff6a3d','#3d8bff','#2ebf8c','#f2b33d','#a66bff','#ff4f8b','#38c6d9','#8bc34a','#c0794a','#7f8c9a','#e0569b','#4a6cff'];
+function buildParts(){
+  const meshes = []; model.traverse(o => { if (o.isMesh && !o.userData.helper) meshes.push(o); });
+  meshes.forEach(m => { if (!m.userData.base) m.userData.base = m.position.clone(); else m.position.copy(m.userData.base); });
+  const parent = meshes[0] && meshes[0].parent;
+  const centers = meshes.map(m => { m.geometry.computeBoundingBox(); m.updateMatrix(); return m.geometry.boundingBox.getCenter(new THREE.Vector3()).applyMatrix4(m.matrix); });
+  const mean = centers.reduce((a, c) => a.add(c), new THREE.Vector3()).multiplyScalar(1 / Math.max(1, centers.length));
+  meshes.forEach(m => { if (!m.userData.base) m.userData.base = m.position.clone(); else m.position.copy(m.userData.base); });
+  V.parts = meshes.map((mesh, i) => ({mesh, name: mesh.name || ('Part ' + (i+1)), base: mesh.userData.base,
+    dir: mesh.parent === parent ? centers[i].clone().sub(mean) : new THREE.Vector3(), color: PART_COLORS[i % PART_COLORS.length]}));
+  V.solo = null;
+  const list = $('parts'); list.innerHTML = '';
+  V.parts.forEach((p, i) => {
+    const row = document.createElement('div'); row.className = 'part';
+    const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = true; cb.setAttribute('aria-label', 'Show ' + p.name);
+    cb.addEventListener('change', () => { p.mesh.visible = cb.checked; V.solo = null; markSolo(); updateStats(); });
+    const sw = document.createElement('span'); sw.className = 'sw'; sw.style.background = p.color;
+    const nm = document.createElement('button'); nm.type = 'button'; nm.textContent = p.name.replace(/_/g, ' '); nm.title = 'Click to show only this part';
+    nm.addEventListener('click', () => solo(i));
+    row.append(cb, sw, nm); list.append(row); p.cb = cb; p.btn = nm;
+  });
+  $('explodeWrap').hidden = V.parts.length < 2;
+  $('explode').value = 0;
+}
+function solo(i){
+  V.solo = V.solo === i ? null : i;
+  V.parts.forEach((p, j) => { p.mesh.visible = V.solo === null || j === i; p.cb.checked = p.mesh.visible; });
+  markSolo(); updateStats();
+}
+function markSolo(){ V.parts.forEach((p, j) => p.btn.classList.toggle('solo', V.solo === j)); }
+$('showAll').addEventListener('click', () => { V.solo = null; V.parts.forEach(p => { p.mesh.visible = true; p.cb.checked = true; }); markSolo(); updateStats(); });
+$('explode').addEventListener('input', e => { const k = +e.target.value / 100 * 0.7; V.parts.forEach(p => p.mesh.position.copy(p.base).addScaledVector(p.dir, k)); });
+
+/* ---- lighting & scene ---- */
+const LIGHTS = {Studio:[0.9, 0.9, 0.4], Soft:[1.35, 0.35, 0.15], Dramatic:[0.2, 1.7, 1.1], Flat:[1.6, 0, 0]};
+$('lights').innerHTML = Object.keys(LIGHTS).map(k => `<button type="button" data-l="${k}" aria-pressed="${k === 'Studio'}">${k}</button>`).join('');
+$('lights').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  [hemi.intensity, key.intensity, rim.intensity] = LIGHTS[b.dataset.l];
+  [...$('lights').children].forEach(x => x.setAttribute('aria-pressed', x === b));
+});
+function pill(id, fn){ $(id).addEventListener('click', () => { const on = $(id).getAttribute('aria-pressed') !== 'true'; $(id).setAttribute('aria-pressed', on); fn(on); }); }
+pill('sGrid', on => grid.visible = on);
+pill('sShadow', on => shadow.visible = on);
+pill('sBox', on => { boxHelper.visible = on && !!model; });
+
+function showModel(obj){
+  if (model) scene.remove(model);
+  model = obj;
+  // normalise once: fit into ~1 unit, sit on the floor
+  if (!obj.userData.normalised){
+    const box = new THREE.Box3().setFromObject(obj);
+    const size = box.getSize(new THREE.Vector3());
+    obj.scale.multiplyScalar(1 / Math.max(size.x, size.y, size.z || 1e-6));
+    const box2 = new THREE.Box3().setFromObject(obj), c = box2.getCenter(new THREE.Vector3());
+    obj.position.x -= c.x; obj.position.z -= c.z; obj.position.y -= box2.min.y;
+    obj.userData.normalised = true;
+  }
+  scene.add(obj);
+  buildParts();
+  const bb = new THREE.Box3().setFromObject(obj);
+  V.height = Math.max(bb.max.y, 1e-3);
+  const fp = Math.max(bb.max.x - bb.min.x, bb.max.z - bb.min.z) * 0.75 + 0.05;
+  cutDisc.scale.setScalar(fp / 0.75); cutRing.scale.setScalar(fp / 0.75);
+  cutDisc.position.x = cutRing.position.x = (bb.min.x + bb.max.x) / 2; cutDisc.position.z = cutRing.position.z = (bb.min.z + bb.max.z) / 2;
+  boxHelper.box.copy(bb); boxHelper.visible = $('sBox').getAttribute('aria-pressed') === 'true';
+  applyView(); setLayer(100);
+  $('empty').style.display = 'none'; resetView();
+}
+function updateStats(){
+  if (!model) return;
+  let tris = 0, verts = 0, shown = 0;
+  V.parts.forEach(({mesh}) => { if (!mesh.visible) return; shown++; const g = mesh.geometry;
+    tris += g.index ? g.index.count/3 : g.attributes.position.count/3; verts += g.attributes.position.count; });
+  const label = MODES.find(m => m[0] === V.mode)[1];
+  $('stats').style.display = 'block';
+  $('stats').innerHTML = '<b>' + Math.round(tris).toLocaleString() + '</b> triangles · <b>' + verts.toLocaleString() + '</b> vertices · <b>' + shown + '/' + V.parts.length + '</b> parts · ' + label;
+}
+function resetView(){ camera.position.set(1.6, 1.1, 2.2); controls.target.set(0, 0.45, 0); controls.update(); }
+
+$('tPanel').addEventListener('click', () => { const open = $('vpanel').classList.toggle('closed') === false; $('tPanel').setAttribute('aria-pressed', open); });
+if (innerWidth > 860 && innerWidth < 1000){ $('vpanel').classList.add('closed'); $('tPanel').setAttribute('aria-pressed', 'false'); }
+$('tRotate').addEventListener('click', () => { controls.autoRotate = !controls.autoRotate; $('tRotate').setAttribute('aria-pressed', controls.autoRotate); });
+$('tReset').addEventListener('click', resetView);
+$('tDl').addEventListener('click', download);
+$('tShot').addEventListener('click', screenshot);
+
+/* ---------- generate ---------- */
+$('go').addEventListener('click', generate);
+function setProgress(p, label){ $('prog').classList.add('show'); $('barFill').style.width = p + '%'; $('pct').textContent = Math.round(p) + '%'; $('stage').textContent = label; }
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+async function generate(){
+  if (!S.file || S.busy) return;
+  S.busy = true; $('go').disabled = true; $('go').textContent = 'Generating…';
+  try{
+    const opts = {mode:S.mode, quality:$('quality').value, texture:$('texture').checked, seed:+$('seed').value || 0, maxObjects:+$('maxObj').value || 6};
+    let obj, glbUrl = null;
+    if (S.api){ ({obj, glbUrl} = await generateApi(opts)); }
+    else { obj = await generateDemo(opts); }
+    showModel(obj);
+    if ($('autoBuild').checked){ V.building = false; playBuild(); }
+    addHistory({obj, glbUrl, thumb:$('preview').src, mode:opts.mode});
+    setProgress(100, 'Done');
+  }catch(e){
+    toast('Generation failed: ' + (e && e.message ? e.message : e));
+    setProgress(0, 'Failed');
+  }finally{
+    S.busy = false; $('go').disabled = !S.file; $('go').textContent = 'Generate 3D model';
+  }
+}
+
+async function generateApi(o){
+  const fd = new FormData();
+  fd.append('image', S.file); fd.append('mode', o.mode); fd.append('quality', o.quality);
+  fd.append('texture', o.texture); fd.append('seed', o.seed); fd.append('max_objects', o.maxObjects);
+  const mask = $('maskFile').files[0]; if (o.mode === 'group' && mask) fd.append('mask', mask);
+  setProgress(2, 'Uploading');
+  const r = await fetch(API + '/api/generate', {method:'POST', body:fd});
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
+  const {job_id} = await r.json();
+  for(;;){
+    await sleep(1200);
+    const j = await (await fetch(API + '/api/jobs/' + encodeURIComponent(job_id))).json();
+    if (j.status === 'failed') throw new Error(j.error || 'unknown error');
+    setProgress(Math.max(3, j.progress || 0), String(j.stage || j.status));
+    if (j.status === 'done'){
+      const url = API + j.result_url;
+      const gltf = await new Promise((res, rej) => new THREE.GLTFLoader().load(url, res, undefined, rej));
+      return {obj: gltf.scene, glbUrl: url};
+    }
+  }
+}
+
+/* Demo engine: turns the image into a relief mesh in the browser (no AI). */
+async function generateDemo(o){
+  const steps = o.mode === 'group' ? ['Removing background','Finding objects','Building parts','Texturing'] : ['Removing background','Estimating shape','Building mesh','Texturing'];
+  for (let i = 0; i < steps.length; i++){ setProgress(10 + i*20, steps[i]); await sleep(450); }
+  const res = {low:64, medium:110, high:170}[o.quality];
+  const im = S.img, ar = im.width / im.height;
+  const W = ar >= 1 ? res : Math.round(res*ar), H = ar >= 1 ? Math.round(res/ar) : res;
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const cx = cv.getContext('2d'); cx.drawImage(im, 0, 0, W, H);
+  const d = cx.getImageData(0, 0, W, H).data;
+  // background = average of the four corners
+  const corner = [[0,0],[W-1,0],[0,H-1],[W-1,H-1]].map(([x,y]) => { const k = (y*W+x)*4; return [d[k],d[k+1],d[k+2]]; });
+  const bg = [0,1,2].map(c => corner.reduce((s,v) => s+v[c], 0)/4);
+  const mask = new Uint8Array(W*H), lum = new Float32Array(W*H);
+  for (let i = 0; i < W*H; i++){
+    const k = i*4, a = d[k+3];
+    const dist = Math.hypot(d[k]-bg[0], d[k+1]-bg[1], d[k+2]-bg[2]);
+    mask[i] = a > 40 && dist > 38 ? 1 : 0;
+    lum[i] = (0.3*d[k] + 0.59*d[k+1] + 0.11*d[k+2]) / 255;
+  }
+  // label connected regions
+  const lab = new Int32Array(W*H); let n = 0; const sizes = [0];
+  for (let i = 0; i < W*H; i++){
+    if (!mask[i] || lab[i]) continue;
+    n++; let cnt = 0; const st = [i]; lab[i] = n;
+    while (st.length){ const p = st.pop(); cnt++; const x = p % W, y = (p / W) | 0;
+      for (const q of [x>0?p-1:-1, x<W-1?p+1:-1, y>0?p-W:-1, y<H-1?p+W:-1]) if (q >= 0 && mask[q] && !lab[q]){ lab[q] = n; st.push(q); } }
+    sizes.push(cnt);
+  }
+  if (!n) throw new Error('No object found — try an image with a plainer background.');
+  const order = sizes.map((s,i) => [s,i]).slice(1).filter(([s]) => s > W*H*0.004).sort((a,b) => b[0]-a[0]);
+  const keep = o.mode === 'group' ? order.slice(0, o.maxObjects).map(v => v[1]) : [order[0][1]];
+  if (o.mode === 'individual'){ // merge everything into one object
+    for (let i = 0; i < W*H; i++) if (lab[i]) lab[i] = keep[0];
+  }
+  // distance-to-edge gives a rounded "inflated" thickness
+  const dist = new Float32Array(W*H).fill(0);
+  for (let i = 0; i < W*H; i++) dist[i] = lab[i] ? 1e9 : 0;
+  for (let pass = 0; pass < 2; pass++){
+    const xs = pass ? [W-1,-1,-1] : [0,W,1], ys = pass ? [H-1,-1,-1] : [0,H,1];
+    for (let y = ys[0]; y !== ys[1]; y += ys[2]) for (let x = xs[0]; x !== xs[1]; x += xs[2]){
+      const i = y*W+x; if (!dist[i]) continue;
+      const nx = x - xs[2], ny = y - ys[2];
+      const a = nx >= 0 && nx < W ? dist[y*W+nx] : 0, b = ny >= 0 && ny < H ? dist[ny*W+x] : 0;
+      dist[i] = Math.min(dist[i], a+1, b+1);
+    }
+  }
+  const tex = new THREE.CanvasTexture(cv); tex.encoding = THREE.sRGBEncoding;
+  const group = new THREE.Group();
+  const sx = 1 / Math.max(W, H);
+  keep.forEach((id, gi) => {
+    let maxD = 1; for (let i = 0; i < W*H; i++) if (lab[i] === id && dist[i] > maxD) maxD = dist[i];
+    const pos = [], uv = [], idx = [], vid = new Int32Array(W*H).fill(-1);
+    const add = (x, y, z) => { pos.push((x - W/2)*sx, (H - y)*sx, z); uv.push(x/(W-1), 1 - y/(H-1)); return pos.length/3 - 1; };
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++){ const i = y*W+x; if (lab[i] !== id) continue;
+      const t = Math.sqrt(dist[i]/maxD); vid[i] = add(x, y, (0.12*t + 0.03*lum[i]*t) * (H*sx)); }
+    const back = new Int32Array(W*H).fill(-1);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++){ const i = y*W+x; if (vid[i] < 0) continue;
+      const t = Math.sqrt(dist[i]/maxD); back[i] = add(x, y, -0.12*t*(H*sx)); }
+    for (let y = 0; y < H-1; y++) for (let x = 0; x < W-1; x++){
+      const a = y*W+x, b = a+1, c = a+W, e = c+1;
+      if (vid[a]>=0 && vid[b]>=0 && vid[c]>=0 && vid[e]>=0){
+        idx.push(vid[a], vid[c], vid[b], vid[b], vid[c], vid[e]);
+        idx.push(back[a], back[b], back[c], back[b], back[e], back[c]);
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setIndex(idx); g.computeVertexNormals();
+    const m = new THREE.MeshStandardMaterial({map: o.texture ? tex : null, color: o.texture ? 0xffffff : 0xd9dde2, roughness:0.75, metalness:0.05, side:THREE.DoubleSide});
+    const mesh = new THREE.Mesh(g, m); mesh.name = 'part_' + (gi+1);
+    if (o.mode === 'group') mesh.position.z = (gi % 2 ? -1 : 1) * 0.04 * gi; // spread parts in depth
+    group.add(mesh);
+  });
+  setProgress(95, 'Finishing');
+  return group;
+}
+
+/* ---------- history & download ---------- */
+function addHistory(item){
+  S.items.unshift(item); S.current = item;
+  const h = $('history'); h.innerHTML = '';
+  S.items.slice(0, 20).forEach(it => {
+    const b = document.createElement('button'); b.className = 'h' + (it === S.current ? ' on' : '');
+    b.setAttribute('aria-label', 'Show ' + it.mode + ' generation');
+    const img = document.createElement('img'); img.src = it.thumb; img.alt = '';
+    const tag = document.createElement('span'); tag.textContent = it.mode === 'group' ? 'Group' : 'Single';
+    b.append(img, tag);
+    b.addEventListener('click', () => { S.current = it; showModel(it.obj); [...h.children].forEach(c => c.classList.toggle('on', c === b)); });
+    h.append(b);
+  });
+}
+
+let dlCap = null;
+if (window.claude && typeof window.claude.use === 'function') window.claude.use('downloads').then(d => { dlCap = d; }).catch(() => {});
+async function saveFile(blob, filename){
+  if (dlCap){ // inside the Claude preview: .glb isn't an allowed type there, so wrap it in a zip
+    let data = blob, name = filename;
+    if (filename.endsWith('.glb')){
+      const zip = new JSZip(); zip.file(filename, blob);
+      data = await zip.generateAsync({type:'blob'}); name = filename.replace(/\.glb$/, '.zip');
+    }
+    try{ await dlCap.save({filename:name, data}); toast('Saved ' + name); }
+    catch(e){ if (e && e.code !== 'declined') toast('Could not save: ' + (e.message || e.code)); }
+    return;
+  }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = filename;
+  document.body.append(a); a.click(); a.remove();
+}
+function download(){
+  if (!S.current) return toast('Generate a model first.');
+  const name = 'forma3d_' + Date.now() + '.glb';
+  if (S.current.glbUrl){ fetch(S.current.glbUrl).then(r => r.blob()).then(b => saveFile(b, name)).catch(() => toast('Download failed.')); return; }
+  // export the original materials, not the current view mode
+  const prev = V.mode; setRenderMode('textured');
+  new THREE.GLTFExporter().parse(S.current.obj, buf => { setRenderMode(prev); saveFile(new Blob([buf], {type:'model/gltf-binary'}), name); }, {binary:true, onlyVisible:true});
+}
+function screenshot(){
+  if (!model) return toast('Generate a model first.');
+  renderer.render(scene, camera);
+  canvas.toBlob(b => b && saveFile(b, 'forma3d_' + V.mode + '_' + Date.now() + '.png'), 'image/png');
+}
+
+let tt; function toast(msg){ const t = $('toast'); t.textContent = msg; t.style.display = 'block'; clearTimeout(tt); tt = setTimeout(() => t.style.display = 'none', 4200); }
+
+detect();
+}
+</script>
+</body>
+</html>

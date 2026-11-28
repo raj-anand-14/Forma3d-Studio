@@ -1,0 +1,5 @@
+outputs/
+__pycache__/
+.venv/
+third_party/
+pretrained_weights/

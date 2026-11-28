@@ -1,0 +1,126 @@
+"""Forma3D backend: a small job API in front of open-source image-to-3D models.
+
+  POST /api/generate   multipart form: image, mode=individual|group, quality, texture, seed,
+                       max_objects, mask (optional, group mode)  -> {"job_id": ...}
+  GET  /api/jobs/{id}  -> {"status", "progress", "stage", "result_url", "error"}
+  GET  /api/health     -> {"engine": ...}
+  GET  /               -> the web UI (frontend/index.html)
+
+Engine is chosen with FORMA3D_ENGINE:
+  mock     (default) CPU-only relief mesh, for UI development
+  triposg  TripoSG for Individual, MIDI-3D for Group (needs an NVIDIA GPU)
+"""
+import os
+import threading
+import uuid
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+
+from pipelines import get_engine
+
+ROOT = Path(__file__).resolve().parent
+OUT = Path(os.environ.get("FORMA3D_OUTPUT", ROOT / "outputs"))
+OUT.mkdir(parents=True, exist_ok=True)
+FRONTEND = ROOT.parent / "frontend"
+MAX_BYTES = 20 * 1024 * 1024
+QUALITY_FACES = {"low": 10_000, "medium": 50_000, "high": 200_000}
+
+engine = get_engine(os.environ.get("FORMA3D_ENGINE", "mock"))
+# One GPU job at a time; others wait in the queue.
+pool = ThreadPoolExecutor(max_workers=int(os.environ.get("FORMA3D_WORKERS", "1")))
+jobs: dict[str, dict] = {}
+lock = threading.Lock()
+
+app = FastAPI(title="Forma3D")
+app.add_middleware(CORSMiddleware, allow_origins=os.environ.get("FORMA3D_CORS", "*").split(","),
+                   allow_methods=["*"], allow_headers=["*"])
+
+
+def _update(job_id: str, **kw):
+    with lock:
+        jobs[job_id].update(kw)
+
+
+def _run(job_id: str, params: dict):
+    def progress(pct: float, stage: str):
+        _update(job_id, progress=round(pct, 1), stage=stage, status="running")
+
+    try:
+        out_path = OUT / f"{job_id}.glb"
+        engine.generate(output_path=out_path, progress=progress, **params)
+        _update(job_id, status="done", progress=100, stage="Done", result_url=f"/api/files/{job_id}.glb")
+    except Exception as e:  # report the failure to the UI
+        _update(job_id, status="failed", error=str(e), stage="Failed")
+
+
+async def _read_limited(f: UploadFile) -> bytes:
+    data = await f.read(MAX_BYTES + 1)
+    if len(data) > MAX_BYTES:
+        raise HTTPException(413, "Image is larger than 20 MB")
+    return data
+
+
+@app.get("/api/health")
+def health():
+    return {"engine": engine.name}
+
+
+@app.post("/api/generate")
+async def generate(
+    image: UploadFile = File(...),
+    mode: str = Form("individual"),
+    quality: str = Form("medium"),
+    texture: bool = Form(True),
+    seed: int = Form(42),
+    max_objects: int = Form(6),
+    mask: UploadFile | None = File(None),
+):
+    if mode not in ("individual", "group"):
+        raise HTTPException(400, "mode must be 'individual' or 'group'")
+    if quality not in QUALITY_FACES:
+        raise HTTPException(400, "quality must be low, medium or high")
+    if image.content_type not in ("image/png", "image/jpeg", "image/webp"):
+        raise HTTPException(400, "Upload a PNG, JPG or WEBP image")
+
+    job_id = uuid.uuid4().hex[:12]
+    job_dir = OUT / job_id
+    job_dir.mkdir()
+    img_path = job_dir / "input.png"
+    img_path.write_bytes(await _read_limited(image))
+    mask_path = None
+    if mask is not None and mask.filename:
+        mask_path = job_dir / "mask.png"
+        mask_path.write_bytes(await _read_limited(mask))
+
+    params = dict(image_path=img_path, mode=mode, faces=QUALITY_FACES[quality], texture=texture,
+                  seed=seed, max_objects=max(2, min(12, max_objects)), mask_path=mask_path, work_dir=job_dir)
+    with lock:
+        jobs[job_id] = {"status": "queued", "progress": 0, "stage": "Queued", "result_url": None, "error": None}
+    pool.submit(_run, job_id, params)
+    return {"job_id": job_id}
+
+
+@app.get("/api/jobs/{job_id}")
+def job(job_id: str):
+    with lock:
+        j = jobs.get(job_id)
+    if not j:
+        raise HTTPException(404, "Unknown job")
+    return j
+
+
+@app.get("/api/files/{name}")
+def files(name: str):
+    path = (OUT / name).resolve()
+    if path.parent != OUT.resolve() or path.suffix != ".glb" or not path.exists():
+        raise HTTPException(404, "Not found")
+    return FileResponse(path, media_type="model/gltf-binary", filename=name)
+
+
+if FRONTEND.exists():
+    app.mount("/", StaticFiles(directory=FRONTEND, html=True), name="ui")

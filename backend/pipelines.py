@@ -1,0 +1,212 @@
+"""Generation engines for Forma3D.
+
+MockEngine     CPU only. Builds an "inflated relief" from the image so the full app runs anywhere.
+TripoEngine    Individual -> TripoSG (VAST-AI-Research/TripoSG)
+               Group      -> MIDI-3D (VAST-AI-Research/MIDI-3D), with automatic instance masks
+                             when the user doesn't upload one.
+
+Both write a single .glb. In group mode each object is a separate node, so it can be
+moved or deleted on its own in Blender / three.js.
+"""
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import numpy as np
+import trimesh
+from PIL import Image
+from scipy import ndimage
+
+
+# ---------------------------------------------------------------- helpers
+def foreground_mask(img: Image.Image) -> np.ndarray:
+    """Foreground mask: alpha channel if present, else rembg if installed, else corner-colour difference."""
+    rgba = np.asarray(img.convert("RGBA"))
+    if rgba[..., 3].min() < 250:
+        return rgba[..., 3] > 40
+    try:
+        from rembg import remove  # optional dependency
+        return np.asarray(remove(img.convert("RGB")))[..., 3] > 40
+    except Exception:
+        rgb = rgba[..., :3].astype(np.float32)
+        corners = np.stack([rgb[0, 0], rgb[0, -1], rgb[-1, 0], rgb[-1, -1]]).mean(0)
+        mask = np.linalg.norm(rgb - corners, axis=-1) > 38
+        return ndimage.binary_opening(mask, iterations=1)
+
+
+def instance_labels(mask: np.ndarray, max_objects: int) -> np.ndarray:
+    """Split a foreground mask into separate objects (largest first). 0 = background."""
+    lab, n = ndimage.label(mask)
+    if n == 0:
+        raise ValueError("No object found in the image. Try a plainer background.")
+    sizes = ndimage.sum(mask, lab, range(1, n + 1))
+    keep = [i + 1 for i in np.argsort(-sizes) if sizes[i] > mask.size * 0.004][:max_objects]
+    out = np.zeros_like(lab, dtype=np.uint8)
+    for new_id, old_id in enumerate(keep, start=1):
+        out[lab == old_id] = new_id
+    return out
+
+
+def colour_from_image(mesh: trimesh.Trimesh, img: Image.Image, mask: np.ndarray) -> trimesh.Trimesh:
+    """Cheap texture: project the input photo onto the mesh from the front (+Z view).
+    For real PBR textures plug in a texturing model (e.g. MV-Adapter) here."""
+    rgb = np.asarray(img.convert("RGB"))
+    ys, xs = np.nonzero(mask)
+    x0, x1, y0, y1 = xs.min(), xs.max(), ys.min(), ys.max()
+    v = mesh.vertices
+    lo, hi = v.min(0), v.max(0)
+    u = (v[:, 0] - lo[0]) / max(hi[0] - lo[0], 1e-6)
+    w = (v[:, 1] - lo[1]) / max(hi[1] - lo[1], 1e-6)
+    px = np.clip((x0 + u * (x1 - x0)).astype(int), 0, rgb.shape[1] - 1)
+    py = np.clip((y1 - w * (y1 - y0)).astype(int), 0, rgb.shape[0] - 1)
+    cols = rgb[py, px]
+    mesh.visual = trimesh.visual.ColorVisuals(mesh, vertex_colors=np.c_[cols, np.full(len(cols), 255)])
+    return mesh
+
+
+def simplify(mesh: trimesh.Trimesh, faces: int) -> trimesh.Trimesh:
+    if len(mesh.faces) <= faces:
+        return mesh
+    try:  # needs `pip install fast-simplification`
+        return mesh.simplify_quadric_decimation(face_count=faces)
+    except Exception:
+        return mesh
+
+
+def relief_mesh(mask: np.ndarray, img: Image.Image, res: int = 160) -> trimesh.Trimesh:
+    """Inflated two-sided relief of a mask: thick in the middle, thin at the edges."""
+    h, w = mask.shape
+    s = res / max(h, w)
+    small = np.asarray(Image.fromarray(mask.astype(np.uint8) * 255).resize((max(2, int(w * s)), max(2, int(h * s))))) > 127
+    lum = np.asarray(img.convert("L").resize(small.shape[::-1])) / 255.0
+    H, W = small.shape
+    dist = ndimage.distance_transform_edt(small)
+    t = np.sqrt(dist / max(dist.max(), 1))
+    unit = 1.0 / max(H, W)
+    idx = -np.ones((H, W), dtype=np.int64)
+    ys, xs = np.nonzero(small)
+    idx[ys, xs] = np.arange(len(ys))
+    front = np.c_[(xs - W / 2) * unit, (H - ys) * unit, (0.12 * t[ys, xs] + 0.03 * lum[ys, xs] * t[ys, xs]) * H * unit]
+    back = front.copy(); back[:, 2] = -0.12 * t[ys, xs] * H * unit
+    verts = np.vstack([front, back]); n = len(front)
+    a, b, c, d = idx[:-1, :-1], idx[:-1, 1:], idx[1:, :-1], idx[1:, 1:]
+    ok = (a >= 0) & (b >= 0) & (c >= 0) & (d >= 0)
+    a, b, c, d = a[ok], b[ok], c[ok], d[ok]
+    faces = np.vstack([np.c_[a, c, b], np.c_[b, c, d], np.c_[a + n, b + n, c + n], np.c_[b + n, d + n, c + n]])
+    return trimesh.Trimesh(verts, faces, process=True)
+
+
+def export_scene(meshes: list[trimesh.Trimesh], output_path: Path):
+    scene = trimesh.Scene()
+    for i, m in enumerate(meshes, start=1):
+        scene.add_geometry(m, node_name=f"object_{i}", geom_name=f"object_{i}")
+    scene.export(output_path)
+
+
+# ---------------------------------------------------------------- engines
+class MockEngine:
+    name = "mock"
+
+    def generate(self, *, image_path, mode, faces, texture, seed, max_objects, mask_path, work_dir, output_path, progress):
+        img = Image.open(image_path)
+        progress(15, "Removing background")
+        fg = foreground_mask(img)
+        progress(35, "Finding objects" if mode == "group" else "Estimating shape")
+        labels = (np.asarray(Image.open(mask_path).convert("L").resize(img.size, Image.NEAREST)) if mask_path
+                  else instance_labels(fg, max_objects if mode == "group" else 1))
+        if mode == "individual":
+            labels = (fg > 0).astype(np.uint8)
+        progress(60, "Building mesh")
+        meshes = []
+        for k, inst in enumerate([i for i in np.unique(labels) if i != 0]):
+            m = labels == inst
+            mesh = relief_mesh(m, img)
+            if texture:
+                mesh = colour_from_image(mesh, img, m)
+            mesh.apply_translation([0, 0, (k % 2 * 2 - 1) * 0.04 * k])
+            meshes.append(simplify(mesh, faces))
+        progress(90, "Exporting GLB")
+        export_scene(meshes, output_path)
+
+
+class TripoEngine:
+    """Real models. Set TRIPOSG_DIR and MIDI_DIR to the cloned repos."""
+    name = "triposg"
+
+    def __init__(self):
+        self.triposg_dir = Path(os.environ.get("TRIPOSG_DIR", "third_party/TripoSG")).resolve()
+        self.midi_dir = Path(os.environ.get("MIDI_DIR", "third_party/MIDI-3D")).resolve()
+        self.weights = Path(os.environ.get("WEIGHTS_DIR", "pretrained_weights")).resolve()
+        self._pipe = None
+        self._rmbg = None
+
+    # Loaded once, on first request (takes ~1 min and ~8 GB VRAM).
+    def _load_triposg(self):
+        if self._pipe is not None:
+            return
+        import torch
+        from huggingface_hub import snapshot_download
+        sys.path.insert(0, str(self.triposg_dir))
+        from triposg.pipelines.pipeline_triposg import TripoSGPipeline
+        from scripts.briarmbg import BriaRMBG
+
+        tdir, rdir = self.weights / "TripoSG", self.weights / "RMBG-1.4"
+        snapshot_download("VAST-AI/TripoSG", local_dir=tdir)
+        snapshot_download("briaai/RMBG-1.4", local_dir=rdir)
+        self.device, self.dtype = "cuda", torch.float16
+        self._rmbg = BriaRMBG.from_pretrained(rdir).to(self.device).eval()
+        self._pipe = TripoSGPipeline.from_pretrained(tdir).to(self.device, self.dtype)
+
+    def _individual(self, image_path, faces, texture, seed, progress):
+        import torch
+        progress(5, "Loading model")
+        self._load_triposg()
+        from scripts.image_process import prepare_image
+        progress(20, "Removing background")
+        img_pil = prepare_image(str(image_path), bg_color=np.array([1.0, 1.0, 1.0]), rmbg_net=self._rmbg)
+        progress(35, "Generating shape")
+        out = self._pipe(image=img_pil, generator=torch.Generator(device=self.device).manual_seed(seed),
+                         num_inference_steps=50, guidance_scale=7.0).samples[0]
+        mesh = trimesh.Trimesh(out[0].astype(np.float32), np.ascontiguousarray(out[1]))
+        progress(80, "Simplifying")
+        mesh = simplify(mesh, faces)
+        if texture:
+            img = Image.open(image_path)
+            mesh = colour_from_image(mesh, img, foreground_mask(img))
+        return [mesh]
+
+    def _group(self, image_path, mask_path, max_objects, seed, work_dir, progress):
+        img = Image.open(image_path).convert("RGB")
+        if mask_path is None:
+            progress(10, "Finding objects")
+            labels = instance_labels(foreground_mask(img), max_objects)
+            mask_path = Path(work_dir) / "seg.png"
+            Image.fromarray(labels).save(mask_path)
+        progress(25, "Generating scene (MIDI-3D)")
+        out_dir = Path(work_dir) / "midi"
+        out_dir.mkdir(exist_ok=True)
+        cmd = [sys.executable, "-m", "scripts.inference_midi", "--rgb", str(image_path),
+               "--seg", str(mask_path), "--seed", str(seed), "--output-dir", str(out_dir)]
+        r = subprocess.run(cmd, cwd=self.midi_dir, capture_output=True, text=True)
+        if r.returncode != 0:
+            raise RuntimeError("MIDI-3D failed: " + r.stderr[-800:])
+        glbs = sorted(out_dir.rglob("*.glb"), key=lambda p: p.stat().st_mtime)
+        if not glbs:
+            raise RuntimeError("MIDI-3D produced no .glb")
+        scene = trimesh.load(glbs[-1], force="scene")
+        return [g for g in scene.dump()]  # one mesh per object, placed in the scene
+
+    def generate(self, *, image_path, mode, faces, texture, seed, max_objects, mask_path, work_dir, output_path, progress):
+        if mode == "individual":
+            meshes = self._individual(image_path, faces, texture, seed, progress)
+        else:
+            meshes = [simplify(m, faces) for m in self._group(image_path, mask_path, max_objects, seed, work_dir, progress)]
+        progress(92, "Exporting GLB")
+        export_scene(meshes, output_path)
+
+
+def get_engine(name: str):
+    return {"mock": MockEngine, "triposg": TripoEngine}[name]()

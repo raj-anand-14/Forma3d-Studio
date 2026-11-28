@@ -1,0 +1,15 @@
+# Core (enough for mock mode on any laptop)
+fastapi>=0.110
+uvicorn[standard]>=0.29
+python-multipart>=0.0.9
+numpy
+scipy
+pillow
+trimesh
+fast-simplification
+# Optional: better background removal in mock mode
+# rembg
+
+# GPU mode (FORMA3D_ENGINE=triposg) also needs the requirements of
+# third_party/TripoSG and third_party/MIDI-3D (see setup_gpu.sh), plus:
+# torch (CUDA build), huggingface_hub

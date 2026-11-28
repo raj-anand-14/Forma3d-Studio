@@ -1,2 +1,72 @@
-# Forma3d-Studio
-Generating 3D models
+# Forma3D Studio
+
+A self-hosted image-to-3D generator in the style of Tripo AI. Upload an image, choose **Individual** (one object) or **Group** (several objects / a scene), and get a `.glb` model you can view, rotate and download.
+
+| Mode | Model | What you get |
+|---|---|---|
+| Individual | [TripoSG](https://github.com/VAST-AI-Research/TripoSG) (VAST / Tripo, 1.5B) | one mesh |
+| Group | [MIDI-3D](https://github.com/VAST-AI-Research/MIDI-3D) (VAST, CVPR 2025) | one GLB with a separate node per object |
+| Mock (default) | built-in relief generator, CPU only | a quick placeholder, for building the UI |
+
+## Project layout
+
+```
+frontend/index.html     Web UI (three.js viewer, upload, Individual/Group, settings, history)
+backend/server.py       FastAPI job API + serves the UI
+backend/pipelines.py    Mock engine and TripoSG / MIDI-3D engine
+backend/setup_gpu.sh    Clones the model repos and installs their dependencies
+```
+
+## Run it in 2 minutes (no GPU)
+
+```bash
+cd backend
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+uvicorn server:app --reload --port 8000
+```
+
+Open http://localhost:8000. The header shows **Engine: mock**.
+
+Opened without the backend (e.g. double-clicking `index.html`), the UI switches to **Demo mode** and builds the relief model in the browser.
+
+## Real AI models (GPU)
+
+Needs Linux + an NVIDIA GPU with at least 8 GB VRAM (a 24 GB card is comfortable for Group mode). Rented options: RunPod, Lambda, Vast.ai, or a Colab/Kaggle GPU for testing.
+
+```bash
+cd backend
+bash setup_gpu.sh
+FORMA3D_ENGINE=triposg TRIPOSG_DIR=third_party/TripoSG MIDI_DIR=third_party/MIDI-3D \
+  uvicorn server:app --host 0.0.0.0 --port 8000
+```
+
+The first request downloads the weights from Hugging Face (`VAST-AI/TripoSG`, `briaai/RMBG-1.4`, `VAST-AI/MIDI-3D`), so it takes a few minutes.
+
+### How Group mode works
+MIDI-3D needs an *instance mask*: a PNG where each object's pixels have its own number (1, 2, 3…). You can upload one in the UI. Without one, the backend makes one by removing the background and splitting the foreground into connected regions. That works when objects don't touch. For crowded scenes, add Grounded-SAM / SAM 2 in `pipelines.py → TripoEngine._group`.
+
+### Textures
+TripoSG and MIDI-3D produce **geometry**. The *Texture* switch colours the mesh by projecting your photo from the front. That's quick, but the back of the object isn't painted properly. For full textures, add a texturing model such as [MV-Adapter](https://github.com/huanngzh/MV-Adapter) in `colour_from_image()`.
+
+## API
+
+```
+POST /api/generate   form-data: image, mode=individual|group, quality=low|medium|high,
+                     texture=true|false, seed, max_objects, mask (optional)
+                     -> {"job_id": "..."}
+GET  /api/jobs/{id}  -> {"status": "queued|running|done|failed", "progress", "stage", "result_url"}
+GET  /api/files/{id}.glb
+GET  /api/health     -> {"engine": "mock|triposg"}
+```
+
+To host the UI somewhere else (e.g. GitHub Pages) and point it at your GPU server, add this before the scripts in `index.html`:
+`<script>window.FORMA3D_API = "https://your-gpu-server:8000"</script>`
+
+## Ideas for next steps
+- Text-to-3D: generate an image with FLUX / SDXL first, then send it through the same pipeline
+- Auto-rigging with [UniRig](https://github.com/VAST-AI-Research/UniRig)
+- Accounts, credits and a job queue (Redis + RQ) for many users
+
+## Licenses
+TripoSG is MIT and MIDI-3D is Apache-2.0. Check each model's license before commercial use. This project is MIT.
