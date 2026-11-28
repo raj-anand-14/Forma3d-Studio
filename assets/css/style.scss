@@ -1,0 +1,33 @@
+---
+---
+
+@import "{{ site.theme }}";
+
+// Recolour Cayman's header to the studio's graphite + coral
+.page-header {
+  background-color: #111316;
+  background-image: linear-gradient(120deg, #111316 0%, #2a1a14 55%, #ff6a3d 130%);
+}
+.btn { border-radius: 10px; }
+.btn.launch {
+  background: #ff6a3d; border-color: #ff6a3d; color: #fff; font-weight: 600;
+  &:hover { background: #ff7d55; color: #fff; text-decoration: none; }
+}
+.main-content h2 { color: #d9532b; }
+.main-content a { color: #d9532b; }
+
+// Ideas board (brainstorming cards)
+.board { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; margin: 1rem 0 2rem; }
+.lane { background: #f6f7f9; border: 1px solid #e3e6ea; border-radius: 14px; padding: 12px; }
+.lane h3 { margin: 0 0 10px; font-size: 0.95rem; display: flex; justify-content: space-between; color: #15181c; }
+.lane h3 span { font-weight: 500; color: #5b636d; }
+.card { background: #fff; border: 1px solid #e3e6ea; border-left: 4px solid #ff6a3d; border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; box-shadow: 0 1px 2px rgba(0,0,0,.05); }
+.card b { display: block; font-size: 0.92rem; color: #15181c; }
+.card small { color: #5b636d; font-size: 0.8rem; line-height: 1.4; display: block; margin-top: 3px; }
+.lane.done .card { border-left-color: #2fbf71; }
+.lane.next .card { border-left-color: #3d8bff; }
+.lane.idea .card { border-left-color: #f2b33d; }
+
+.steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; margin: 1rem 0 2rem; }
+.steps div { border: 1px solid #e3e6ea; border-radius: 14px; padding: 14px; }
+.steps b { display: block; font-size: 1.6rem; color: #ff6a3d; line-height: 1; margin-bottom: 6px; }

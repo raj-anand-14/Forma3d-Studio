@@ -1,0 +1,7 @@
+title: Forma3D Studio
+description: Turn one image into a 3D model. Open source, self-hosted, Tripo-style.
+theme: jekyll-theme-cayman
+exclude:
+  - backend/
+  - LICENSE
+  - README.md
