@@ -8,7 +8,12 @@ layout: default
 
 Upload a photo or drawing, choose **Individual** (one object) or **Group** (several objects or a scene), and get a 3D model in `.glb` format that you can rotate, inspect and download.
 
-> This hosted version runs in **demo mode**: it builds a quick relief model in your browser. For real AI models, run the backend on a GPU server. See [Run it yourself](#run-it-yourself).
+> **Three engines, no install needed.** Choose one under *Settings → Engine*:
+> - **Cloud AI** runs Tripo's open TripoSG model (and MIDI-3D for Group) on Hugging Face's free GPUs, giving a full 3D model in 1–3 minutes. Free use has a daily limit; adding a free [Hugging Face token](https://huggingface.co/settings/tokens) raises it.
+> - **In-browser AI** removes the background and estimates depth on your own device, giving a front-facing relief.
+> - **Basic demo** is instant and offline, for images with plain backgrounds.
+>
+> Running your own GPU server gives unlimited use. See [Run it yourself](#run-it-yourself).
 
 ## How it works
 
@@ -23,12 +28,13 @@ Upload a photo or drawing, choose **Individual** (one object) or **Group** (seve
 
 <div class="board">
   <div class="lane done">
-    <h3>Done <span>5</span></h3>
+    <h3>Done <span>6</span></h3>
     <div class="card"><b>Individual &amp; Group modes</b><small>TripoSG for one object, MIDI-3D for scenes</small></div>
     <div class="card"><b>9 render modes</b><small>Textured, clay, normals, wireframe, points, X-ray, height, matcap…</small></div>
     <div class="card"><b>Layer-by-layer build</b><small>Height slider and build animation</small></div>
     <div class="card"><b>Parts &amp; explode view</b><small>Show, hide and solo each object</small></div>
     <div class="card"><b>FastAPI job server</b><small>Queue, progress, GLB download</small></div>
+    <div class="card"><b>Cloud &amp; in-browser AI</b><small>Real models with no server of your own</small></div>
   </div>
   <div class="lane next">
     <h3>Next <span>4</span></h3>

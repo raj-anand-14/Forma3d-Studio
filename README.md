@@ -28,7 +28,14 @@ uvicorn server:app --reload --port 8000
 
 Open http://localhost:8000. The header shows **Engine: mock**.
 
-Opened without the backend (e.g. double-clicking `index.html`), the UI switches to **Demo mode** and builds the relief model in the browser.
+### No server? Pick an engine in the UI
+Without a backend (on GitHub Pages, or opening `index.html` directly), *Settings → Engine* offers:
+
+| Engine | What it does | Notes |
+|---|---|---|
+| **Cloud AI** | Calls the public [TripoSG](https://huggingface.co/spaces/VAST-AI/TripoSG) / [MIDI-3D](https://huggingface.co/spaces/VAST-AI/MIDI-3D) Hugging Face Spaces from the browser | Real 3D models. Free ZeroGPU quota per day; a free HF token (stored only in your browser) raises it |
+| **In-browser AI** | RMBG-1.4 background removal + Depth Anything V2 depth, via transformers.js | About 70 MB download the first time. Front-facing 2.5D relief |
+| **Basic demo** | Corner-colour background removal and an inflated relief | Instant, offline, plain backgrounds only |
 
 ## Real AI models (GPU)
 
