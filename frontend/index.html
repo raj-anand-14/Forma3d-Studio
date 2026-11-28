@@ -980,24 +980,42 @@ $('engine').addEventListener('change', () => { setEngineUI(); try{ localStorage.
 try{ const t = localStorage.getItem('f3d_hf'); if (t) $('hfToken').value = t; }catch(_){}
 $('hfToken').addEventListener('change', () => { try{ localStorage.setItem('f3d_hf', $('hfToken').value.trim()); }catch(_){} });
 
-async function detect(){
-  let saved = null; try{ saved = localStorage.getItem('f3d_engine'); }catch(_){}
-  try{
-    const r = await fetch(API + '/api/health', {cache:'no-store'});
-    const j = await r.json();
-    S.api = true;
-    $('optServer').hidden = false; $('engine').value = 'server';
-    $('dot').classList.add('on');
-    $('modeTxt').textContent = 'Server: ' + String(j.engine || 'connected');
-    $('engineNote').textContent = j.engine === 'mock' ? 'Your backend is in mock mode. Set FORMA3D_ENGINE=triposg on a GPU server for real AI models.' : '';
-  }catch(e){
-    S.api = false;
-    if (saved && saved !== 'server') $('engine').value = saved;
-    $('dot').classList.add('on');
-    $('modeTxt').textContent = 'Ready · no server needed';
-  }
+async function healthOf(base){
+  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 8000);
+  try{ const r = await fetch(base + '/api/health', {cache:'no-store', signal: ctl.signal}); if (!r.ok) throw new Error('HTTP ' + r.status); return await r.json(); }
+  finally{ clearTimeout(t); }
+}
+function useServer(j){
+  S.api = true;
+  $('optServer').hidden = false; $('engine').value = 'server';
+  $('dot').classList.add('on');
+  $('modeTxt').textContent = 'GPU server: ' + String(j.engine || 'connected');
+  $('serverUrl').value = API; $('serverNote').textContent = 'Connected · engine: ' + String(j.engine) + '. HD Model uses your GPU.';
+  $('engineNote').textContent = j.engine === 'mock' ? 'Your backend is in mock mode. Set FORMA3D_ENGINE=hunyuan on a GPU server for real AI models.' : '';
   setEngineUI(); syncTabsServer();
 }
+async function detect(){
+  let saved = null; try{ saved = localStorage.getItem('f3d_engine'); }catch(_){}
+  const remote = /^https?:\/\//.test(API);
+  // a new Cloudflare tunnel can take up to a minute to start answering, so keep trying
+  const tries = remote ? 15 : 1;
+  for (let i = 1; i <= tries; i++){
+    if (remote){ $('modeTxt').textContent = 'Connecting to your GPU server… (' + i + '/' + tries + ')'; $('dot').classList.remove('on'); }
+    try{ const j = await healthOf(API); useServer(j); if (remote) toast('Connected to your GPU server (' + String(j.engine) + '). HD Model now uses it.', 6000); return; }
+    catch(e){ if (i < tries) await sleep(4000); else S.lastServerError = String(e.message || e); }
+  }
+  S.api = false;
+  if (saved && saved !== 'server') $('engine').value = saved;
+  $('dot').classList.add('on');
+  if (remote){
+    $('modeTxt').textContent = 'GPU server unreachable · tap to retry';
+    $('serverNote').textContent = 'Could not reach ' + API + ' (' + S.lastServerError + '). Is the Colab notebook still running?';
+    toast('Could not reach your GPU server. Check the Colab tab is still running, then tap the status at the top right to retry.', 9000);
+  } else $('modeTxt').textContent = 'Ready · no server needed';
+  setEngineUI(); syncTabsServer();
+}
+$('modeTxt').parentElement.style.cursor = 'pointer';
+$('modeTxt').parentElement.addEventListener('click', () => { if (/^https?:\/\//.test(API) && !S.api) detect(); });
 
 /* ---- Cloud AI: Tripo's open models on Hugging Face Spaces ---- */
 let GR = null;
@@ -2271,11 +2289,10 @@ async function connectServer(url){
   if (!/^https?:\/\//.test(url)){ $('serverNote').textContent = 'Paste the https://….trycloudflare.com link from the notebook.'; return false; }
   $('serverNote').textContent = 'Connecting…';
   try{
-    const j = await (await fetch(url + '/api/health', {cache:'no-store'})).json();
+    let j = null;
+    for (let i = 0; i < 6 && !j; i++){ try{ j = await healthOf(url); }catch(e){ if (i === 5) throw e; $('serverNote').textContent = 'Waiting for the tunnel to start… (' + (i + 1) + '/6)'; await sleep(4000); } }
     API = url; try{ localStorage.setItem('f3d_server', url); }catch(_){}
-    S.api = true; $('optServer').hidden = false; $('engine').value = 'server'; $('engine').dispatchEvent(new Event('change'));
-    $('serverNote').textContent = 'Connected · engine: ' + String(j.engine) + '. HD Model now uses your GPU.';
-    $('modeTxt').textContent = 'GPU server: ' + String(j.engine); $('dot').classList.add('on');
+    useServer(j);
     return true;
   }catch(e){ $('serverNote').textContent = 'Could not reach that server. Is the notebook still running?'; return false; }
 }
