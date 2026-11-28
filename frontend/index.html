@@ -272,8 +272,10 @@ textarea{font:inherit;font-size:14px;color:var(--ink);background:rgba(0,0,0,.3);
       </details>
       <details class="box"><summary>AI engine</summary>
         <div class="row"><label for="engine">Engine</label>
-          <select id="engine"><option value="cloud">Cloud AI · TripoSG</option><option value="local">In-browser AI</option><option value="basic">Basic demo</option><option value="server" id="optServer" hidden>Your server</option></select></div>
+          <select id="engine"><option value="cloud">Cloud AI · HD models</option><option value="local">In-browser AI</option><option value="basic">Basic demo</option><option value="server" id="optServer" hidden>Your server</option></select></div>
         <p class="note" id="engineHelp" style="padding:4px 0 10px"></p>
+        <div class="row" id="cloudRow"><label for="cloudModel">Cloud model</label>
+          <select id="cloudModel"><option value="auto">Auto · best available</option><option value="triposg">TripoSG · VAST / Tripo</option><option value="trellis">TRELLIS · Microsoft</option><option value="hunyuan">Hunyuan3D-2 · Tencent</option><option value="sf3d">Stable Fast 3D · Stability</option></select></div>
         <div class="row" id="tokenRow"><label for="hfToken">HF token</label><input type="password" id="hfToken" placeholder="hf_… (optional)" autocomplete="off" spellcheck="false"></div>
       </details>
       <p class="note" id="engineNote"></p>
@@ -905,14 +907,14 @@ async function generateApi(o){
 /* ---------- engines ---------- */
 const ENGINE_HELP = {
   server: 'Uses your own Forma3D backend (TripoSG / MIDI-3D on your GPU).',
-  cloud:  "Runs Tripo's open models on Hugging Face's free GPUs: TripoSG for Individual, MIDI-3D for Group. Takes 1–3 min. Free use has a daily limit; a free Hugging Face token raises it. Texture adds about 2 min.",
+  cloud:  "Runs open 3D models on Hugging Face's free GPUs (TripoSG, TRELLIS, Hunyuan3D-2, Stable Fast 3D; MIDI-3D for Group). If one is busy or fails, the next is tried, and as a last resort a Quick Mesh is made on your device. Free use has a daily limit; a free Hugging Face token raises it.",
   local:  'Removes the background and estimates depth on your device. The first run downloads about 70 MB of AI models. Gives a front-facing relief, not a full 360° model.',
   basic:  'Instant and offline, no AI. Only works on images with a plain background.',
 };
 function setEngineUI(){
   const e = $('engine').value;
   $('engineHelp').textContent = ENGINE_HELP[e];
-  $('tokenRow').style.display = e === 'cloud' ? '' : 'none';
+  $('tokenRow').style.display = $('cloudRow').style.display = e === 'cloud' ? '' : 'none';
 }
 $('engine').addEventListener('change', () => { setEngineUI(); try{ localStorage.setItem('f3d_engine', $('engine').value); }catch(_){} });
 try{ const t = localStorage.getItem('f3d_hf'); if (t) $('hfToken').value = t; }catch(_){}
@@ -948,7 +950,7 @@ async function runJob(app, endpoint, data, label, p0, p1){
   try{
     for await (const msg of job){
       if (msg.type === 'status'){
-        if (msg.stage === 'error') throw new Error(msg.message || 'The cloud model returned an error');
+        if (msg.stage === 'error') throw new Error(msg.message || msg.title || 'the model crashed on its server');
         extra = msg.stage === 'pending' && msg.position > 0 ? ' · ' + msg.position + ' ahead in queue' : '';
       }
       if (msg.type === 'data') return msg.data;
@@ -960,37 +962,71 @@ async function loadGlb(url){
   const gltf = await new Promise((res, rej) => new THREE.GLTFLoader().load(url, res, undefined, rej));
   return gltf.scene;
 }
+// Shrink and re-encode the input (max 1024 px, PNG) so every cloud model accepts it
+async function cleanInput(){
+  const im = S.img, s = Math.min(1, 1024 / Math.max(im.width, im.height));
+  const cv = document.createElement('canvas'); cv.width = Math.round(im.width * s); cv.height = Math.round(im.height * s);
+  cv.getContext('2d').drawImage(im, 0, 0, cv.width, cv.height);
+  const blob = await new Promise(r => cv.toBlob(r, 'image/png'));
+  return new File([blob], 'input.png', {type:'image/png'});
+}
+const fileUrl = x => x && (typeof x === 'string' ? x : x.url || (x.value && x.value.url) || null);
+const CLOUD = {
+  triposg: {name:'TripoSG', space:'VAST-AI/TripoSG', async run(app, f, o, hf, set){
+    const seg = await runJob(app, '/run_segmentation', [hf(f)], 'TripoSG · removing background', 6, 18);
+    const shape = await runJob(app, '/image_to_3d', [seg[0], o.seed, 50, 7.0, true, o.faces], 'TripoSG · generating shape', 18, o.texture ? 55 : 94);
+    let out = shape[0]; set.cloudMesh = shape[0];
+    if (o.texture){ try{ out = (await runJob(app, '/run_texture', [hf(f), out, o.seed], 'TripoSG · painting texture', 55, 94))[0]; }
+      catch(e){ toast('Texture step failed, so you get the untextured shape. (' + (e.message || e) + ')', 7000); } }
+    return out; }},
+  trellis: {name:'TRELLIS', space:'trellis-community/TRELLIS', async run(app, f, o, hf){
+    try{ await app.predict('/start_session', []); }catch(_){}
+    const pre = await runJob(app, '/preprocess_image', [hf(f)], 'TRELLIS · preparing image', 6, 16);
+    const res = await runJob(app, '/generate_and_extract_glb', [pre[0], [], o.seed, 7.5, 12, 3.0, 12, 'stochastic', 0.95, 1024], 'TRELLIS · generating textured model', 16, 94);
+    return res[1] || res[2]; }},
+  hunyuan: {name:'Hunyuan3D-2', space:'tencent/Hunyuan3D-2', async run(app, f, o, hf){
+    const ep = o.texture ? '/generation_all' : '/shape_generation';
+    const res = await runJob(app, ep, [null, hf(f), null, null, null, null, 30, 5.0, o.seed, 256, true, 8000, false], 'Hunyuan3D-2 · generating' + (o.texture ? ' and texturing' : ''), 6, 94);
+    return o.texture ? (res[1] || res[0]) : res[0]; }},
+  sf3d: {name:'Stable Fast 3D', space:'stabilityai/stable-fast-3d', async run(app, f, o, hf){
+    const res = await runJob(app, '/run_button', [hf(f), 0.85, 'None', -1, 1024], 'Stable Fast 3D · generating', 6, 94);
+    return res[1]; }},
+};
 async function generateCloud(o){
   setProgress(2, 'Connecting to Hugging Face');
   const {Client, handle_file} = await gradio();
   const tok = $('hfToken').value.trim();
   const auth = Object.assign({events: ['data', 'status']}, /^hf_/.test(tok) ? {token: tok} : {});
-  const faces = {low:10000, medium:50000, high:200000}[o.quality];
-  let out, cloudMesh = null;
-  if (o.mode === 'individual'){
-    const app = await Client.connect('VAST-AI/TripoSG', auth);
-    const seg = await runJob(app, '/run_segmentation', [handle_file(S.file)], 'Removing background', 5, 18);
-    const shape = await runJob(app, '/image_to_3d', [seg[0], o.seed, 50, 7.0, true, faces], 'Generating 3D shape (TripoSG)', 18, o.texture ? 55 : 94);
-    out = shape[0]; cloudMesh = shape[0];
-    if (o.texture){
-      try{
-        const tex = await runJob(app, '/run_texture', [handle_file(S.file), out, o.seed], 'Painting texture', 55, 94);
-        out = tex[0];
-      }catch(e){ toast('Texture step failed, so you get the untextured shape. (' + (e.message || e) + ')', 7000); }
-    }
-  } else {
+  o.faces = {low:10000, medium:50000, high:200000}[o.quality];
+  const f = await cleanInput();
+  if (o.mode === 'group'){
     setProgress(4, 'Finding objects');
     const seg = await groupSegmentation(o.maxObjects);
     const app = await Client.connect('VAST-AI/MIDI-3D', auth);
-    const res = await runJob(app, '/run_generation',
-      [{image: handle_file(S.file), points: []}, handle_file(seg), o.seed, false, 50, 7.0, false],
-      'Generating scene (MIDI-3D)', 15, 94);
-    out = res[0];
+    const res = await runJob(app, '/run_generation', [{image: handle_file(f), points: []}, handle_file(seg), o.seed, false, 50, 7.0, false], 'MIDI-3D · generating scene', 15, 94);
+    const url = fileUrl(res[0]); if (!url) throw new Error('MIDI-3D returned no 3D file');
+    setProgress(96, 'Downloading model');
+    return {obj: await loadGlb(url), glbUrl: url, cloudMesh: null, via: 'MIDI-3D'};
   }
-  const url = out && (out.url || out);
-  if (typeof url !== 'string') throw new Error('The cloud model returned no 3D file');
-  setProgress(96, 'Downloading model');
-  return {obj: await loadGlb(url), glbUrl: url, cloudMesh};
+  const pick = $('cloudModel').value, order = pick === 'auto' ? ['triposg', 'trellis', 'hunyuan', 'sf3d'] : [pick];
+  const fails = [];
+  for (const key of order){
+    const M = CLOUD[key], set = {};
+    try{
+      setProgress(3, 'Connecting to ' + M.name);
+      const app = await Client.connect(M.space, auth);
+      const url = fileUrl(await M.run(app, f, o, handle_file, set));
+      if (!url) throw new Error('no 3D file returned');
+      setProgress(96, 'Downloading model');
+      return {obj: await loadGlb(url), glbUrl: url, cloudMesh: set.cloudMesh || null, via: M.name};
+    }catch(e){
+      const msg = String(e && e.message ? e.message : e);
+      fails.push(M.name + ': ' + msg.slice(0, 90));
+      if (/quota/i.test(msg)) break; // the free GPU allowance is shared by all these models
+      if (order.length > 1) toast(M.name + ' failed (' + msg.slice(0, 60) + '). Trying the next model…', 5000);
+    }
+  }
+  const err = new Error(fails.join(' · ')); err.quota = fails.some(x => /quota/i.test(x)); throw err;
 }
 // Coloured instance mask for MIDI-3D: each object gets its own colour on black.
 async function groupSegmentation(maxObjects){
@@ -1490,7 +1526,7 @@ function updateProp(){
   if (!it || !model){ dl.innerHTML = '<dt>Model</dt><dd>None loaded</dd>'; return; }
   let tris = 0, verts = 0;
   V.parts.forEach(({mesh}) => { const g = mesh.geometry; tris += g.index ? g.index.count/3 : g.attributes.position.count/3; verts += g.attributes.position.count; });
-  const rows = [['Name', it.name || 'Untitled'], ['Engine', ENGINE_BADGE[it.engine] || it.engine], ['Type', it.mode === 'group' ? 'Group' : it.mode === 'individual' ? 'Single' : '–'],
+  const rows = [['Name', it.name || 'Untitled'], ['Engine', (ENGINE_BADGE[it.engine] || it.engine) + (it.via ? ' · ' + it.via : '')], ['Type', it.mode === 'group' ? 'Group' : it.mode === 'individual' ? 'Single' : '–'],
     ['Triangles', Math.round(tris).toLocaleString()], ['Vertices', verts.toLocaleString()], ['Parts', String(V.parts.length)], ['Created', new Date(it.created).toLocaleString()]];
   dl.innerHTML = '';
   rows.forEach(([k, v]) => { const dt = document.createElement('dt'), dd = document.createElement('dd'); dt.textContent = k; dd.textContent = v; dl.append(dt, dd); });
@@ -1535,15 +1571,22 @@ async function generate(){
   const opts = {subject:S.subject, mode:S.mode, quality:$('quality').value, texture:$('texture').checked, seed:+$('seed').value || 0, maxObjects:+$('maxObj').value || 6};
   startCloud(); waitTile(true);
   try{
-    let obj, glbUrl = null, cloudMesh = null;
+    let obj, glbUrl = null, cloudMesh = null, usedEngine = engine;
     if (engine === 'server') ({obj, glbUrl} = await generateApi(opts));
-    else if (engine === 'cloud') ({obj, glbUrl, cloudMesh} = await generateCloud(opts));
+    else if (engine === 'cloud'){
+      try{ let via; ({obj, glbUrl, cloudMesh, via} = await generateCloud(opts)); S.lastVia = via; }
+      catch(ce){
+        S.lastVia = null;
+        toast((ce.quota ? 'Free cloud GPU allowance used up' : 'Cloud models are unavailable right now') + ', so a Quick Mesh is being made on your device instead. ' + (ce.quota ? 'Add a free Hugging Face token (Model → AI engine) to keep using HD models.' : 'Details: ' + ce.message), 12000);
+        usedEngine = 'local'; obj = await generateLocalAI(opts);
+      }
+    }
     else if (engine === 'local') obj = await generateLocalAI(opts);
     else obj = await generateDemo(opts);
     stopCloud(); waitTile(false);
     showModel(obj); setLayer(100);
     const blob = glbUrl ? await fetch(glbUrl).then(r => r.blob()).catch(() => null) : null;
-    const it = await saveAsset({name: (S.file.name || 'image').replace(/\.[^.]+$/, ''), engine, mode:opts.mode, srcFile:S.file}, obj, blob);
+    const it = await saveAsset({name: (S.file.name || 'image').replace(/\.[^.]+$/, ''), engine: usedEngine, via: usedEngine === 'cloud' ? S.lastVia : null, mode:opts.mode, srcFile:S.file}, obj, blob);
     it.cloudMesh = cloudMesh;
     if ($('autoBuild').checked){ V.building = false; playBuild(); }
     setProgress(100, 'Done');
