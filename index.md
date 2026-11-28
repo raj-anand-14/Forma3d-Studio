@@ -28,17 +28,18 @@ Upload a photo or drawing, choose **Individual** (one object) or **Group** (seve
 
 <div class="board">
   <div class="lane done">
-    <h3>Done <span>6</span></h3>
+    <h3>Done <span>7</span></h3>
     <div class="card"><b>Individual &amp; Group modes</b><small>TripoSG for one object, MIDI-3D for scenes</small></div>
     <div class="card"><b>9 render modes</b><small>Textured, clay, normals, wireframe, points, X-ray, height, matcap…</small></div>
     <div class="card"><b>Layer-by-layer build</b><small>Height slider and build animation</small></div>
     <div class="card"><b>Parts &amp; explode view</b><small>Show, hide and solo each object</small></div>
     <div class="card"><b>FastAPI job server</b><small>Queue, progress, GLB download</small></div>
     <div class="card"><b>Cloud &amp; in-browser AI</b><small>Real models with no server of your own</small></div>
+    <div class="card"><b>3D workspace</b><small>Segment, retopology, Smart UV, texture tools and saved assets</small></div>
   </div>
   <div class="lane next">
     <h3>Next <span>4</span></h3>
-    <div class="card"><b>Full PBR textures</b><small>Add MV-Adapter so the back of the model is painted too</small></div>
+    <div class="card"><b>Full PBR textures offline</b><small>MV-Adapter on your own GPU server (Cloud AI already has it)</small></div>
     <div class="card"><b>Smarter group splitting</b><small>SAM 2 / Grounded-SAM for touching objects</small></div>
     <div class="card"><b>Text to 3D</b><small>Prompt → image (FLUX/SDXL) → 3D</small></div>
     <div class="card"><b>Auto-rigging</b><small>UniRig skeletons for characters</small></div>
