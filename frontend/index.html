@@ -49,7 +49,7 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stro
 .tabs button{all:unset;cursor:pointer;text-align:center;padding:9px 6px;border-radius:9px;font-weight:600;color:var(--mute)}
 .tabs button[aria-pressed=true]{background:#f3f4f6;color:#111}
 .card{border:1.5px solid var(--violet);background:linear-gradient(180deg,var(--violet2),#191a2b);border-radius:16px;padding:10px;display:flex;flex-direction:column;gap:10px}
-.itabs{display:grid;grid-template-columns:1fr 1fr;gap:4px;background:rgba(0,0,0,.25);border-radius:12px;padding:4px}
+.itabs{display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px;background:rgba(0,0,0,.25);border-radius:12px;padding:4px}
 .itabs button{all:unset;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:7px;padding:8px;border-radius:9px;color:var(--mute);font-weight:600;font-size:13px}
 .itabs button[aria-pressed=true]{background:#f3f4f6;color:#111}
 .drop{position:relative;border:1.5px dashed #4a4f73;border-radius:12px;min-height:210px;display:grid;place-items:center;text-align:center;cursor:pointer;overflow:hidden;
@@ -212,6 +212,15 @@ textarea{font:inherit;font-size:14px;color:var(--ink);background:rgba(0,0,0,.3);
 .tile .fav{position:absolute;right:6px;bottom:6px;color:var(--gen);font-size:14px}
 @media(max-width:900px){.topo{right:auto;left:14px;top:56px;font-size:12px}.vpop{width:min(300px,calc(100% - 24px))}.expop{transform:translateX(-50%)}}
 
+.mvgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.mvslot{position:relative;aspect-ratio:1;border-radius:10px;overflow:hidden;border:1.5px dashed #4a4f73;cursor:pointer;display:grid;place-items:center;text-align:center;font-size:12px;color:var(--mute);
+  background:repeating-conic-gradient(#1c1d2c 0 25%,#232437 0 50%) 0 0/14px 14px}
+.mvslot img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.mvslot b{position:absolute;left:6px;top:6px;font-size:11px;background:rgba(0,0,0,.65);color:#fff;border-radius:5px;padding:1px 6px;z-index:1}
+.mvslot .ai{position:absolute;right:6px;top:6px;font-size:10px;background:var(--violet);color:#fff;border-radius:5px;padding:1px 5px;z-index:1}
+.mvslot .rm{position:absolute;right:6px;bottom:6px;z-index:2;width:24px;height:24px;border-radius:50%;border:0;background:rgba(0,0,0,.65);color:#fff;cursor:pointer;display:none}
+.mvslot.has .rm{display:block}
+.mvslot input{display:none}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
 </head>
@@ -244,6 +253,7 @@ textarea{font:inherit;font-size:14px;color:var(--ink);background:rgba(0,0,0,.3);
       <div class="card">
         <div class="itabs" role="group" aria-label="Generation type">
           <button id="mIndividual" aria-pressed="true"><svg class="i" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="3"/><circle cx="12" cy="12" r="3"/></svg>Single</button>
+          <button id="mMulti" aria-pressed="false"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg>Multi-view</button>
           <button id="mGroup" aria-pressed="false"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="6" width="12" height="12" rx="2.5"/><path d="M18 7.5h1a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-7.5a2 2 0 0 1-2-2v-.5"/></svg>Group</button>
         </div>
         <label class="drop" id="drop" for="file">
@@ -259,6 +269,16 @@ textarea{font:inherit;font-size:14px;color:var(--ink);background:rgba(0,0,0,.3);
         <div class="row" style="border:0;padding:2px 2px"><span style="font-size:13px">Back side</span>
           <div class="pills" id="subject"><button type="button" data-s="object" aria-pressed="true">Object</button><button type="button" data-s="person" aria-pressed="false">Person</button></div></div>
         <p class="note" id="subjectNote" style="padding:0 2px"></p>
+        <div id="mvBox" hidden>
+          <div class="mvgrid" id="mvGrid">
+            <label class="mvslot" data-v="back"><b>Back</b><span>Upload or<br>AI-generate</span><input type="file" accept="image/png,image/jpeg,image/webp"><button type="button" class="rm" aria-label="Remove back view">✕</button></label>
+            <label class="mvslot" data-v="left"><b>Left</b><span>Optional</span><input type="file" accept="image/png,image/jpeg,image/webp"><button type="button" class="rm" aria-label="Remove left view">✕</button></label>
+            <label class="mvslot" data-v="right"><b>Right</b><span>Optional</span><input type="file" accept="image/png,image/jpeg,image/webp"><button type="button" class="rm" aria-label="Remove right view">✕</button></label>
+            <div class="mvslot" data-v="info" style="cursor:default;border-style:solid"><span>The main image above is the <b style="position:static;background:none;padding:0">front</b></span></div>
+          </div>
+          <button class="btn violet full" id="mvGen" style="margin-top:8px">AI-generate back &amp; side views</button>
+          <p class="note" id="mvNote" style="margin-top:6px">Real photos of the back give the closest match. Otherwise AI (MV-Adapter) draws the back and sides from your front image. On Hugging Face this uses one of your free daily runs.</p>
+        </div>
         <div class="group-opts" id="groupOpts" hidden>
           <div class="row" style="border:0"><label for="maxObj">Max objects</label><input type="number" id="maxObj" min="2" max="12" value="6"></div>
           <div class="row" style="border:0"><label for="maskFile">Instance mask</label><input type="file" id="maskFile" accept="image/png" style="max-width:140px;font-size:11px"></div>
@@ -564,9 +584,12 @@ function setFile(f){
 function setMode(m){
   S.mode = m;
   $('mIndividual').setAttribute('aria-pressed', m === 'individual');
+  $('mMulti').setAttribute('aria-pressed', m === 'multi');
   $('mGroup').setAttribute('aria-pressed', m === 'group');
   $('groupOpts').hidden = m !== 'group';
+  $('mvBox').hidden = m !== 'multi';
 }
+$('mMulti').addEventListener('click', () => setMode('multi'));
 $('mIndividual').addEventListener('click', () => setMode('individual'));
 const SUBJECT_NOTE = {
   object: 'The back mirrors the front, which suits most objects.',
@@ -597,6 +620,7 @@ controls.target.set(0, 0.45, 0);
 const hemi = new THREE.HemisphereLight(0xffffff, 0x444a55, 0.9); scene.add(hemi);
 const key = new THREE.DirectionalLight(0xffffff, 0.9); key.position.set(2, 3, 2); scene.add(key);
 const rim = new THREE.DirectionalLight(0xffd2c2, 0.4); rim.position.set(-2, 1.5, -2); scene.add(rim);
+const backFill = new THREE.DirectionalLight(0xffffff, 0.55); backFill.position.set(0.5, 2, -3); scene.add(backFill);
 const grid = new THREE.GridHelper(4, 24, 0x888888, 0x888888);
 grid.material.opacity = 0.18; grid.material.transparent = true; scene.add(grid);
 const shadow = new THREE.Mesh(new THREE.CircleGeometry(0.55, 48), new THREE.MeshBasicMaterial({color:0x000000, transparent:true, opacity:0.08}));
@@ -739,7 +763,7 @@ function tune(m){ // apply shading / PBR sliders to a lit material
   const want = V.flat ? 1 : 0;
   if (m.userData.flat !== want && 'flatShading' in m && !m.userData.alwaysFlat){ m.flatShading = !!want; m.needsUpdate = true; }
   m.userData.flat = want;
-  if (m.isMeshStandardMaterial && !m.userData.fixed){ m.metalness = V.metal; m.roughness = V.rough; m.envMapIntensity = V.refl ? 1 : 0; }
+  if (m.isMeshStandardMaterial && !m.userData.fixed){ if (V.pbrTouched){ m.metalness = V.metal; m.roughness = V.rough; } m.envMapIntensity = V.refl ? 0.8 : 0; }
 }
 function applyView(){
   if (!model) return;
@@ -779,8 +803,8 @@ function applyView(){
 Object.assign(V, {flat:false, pbr:true, metal:0.05, rough:0.75, refl:true, topo:'tri'});
 $('shadePick').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; V.flat = b.dataset.f === '1'; [...$('shadePick').children].forEach(x => x.setAttribute('aria-pressed', x === b)); applyView(); });
 $('pbrOn').addEventListener('change', e => { V.pbr = e.target.checked; applyView(); });
-$('metal').addEventListener('input', e => { V.metal = +e.target.value / 100; $('metV').textContent = V.metal.toFixed(2); applyView(); });
-$('rough').addEventListener('input', e => { V.rough = +e.target.value / 100; $('rouV').textContent = V.rough.toFixed(2); applyView(); });
+$('metal').addEventListener('input', e => { V.pbrTouched = true; V.metal = +e.target.value / 100; $('metV').textContent = V.metal.toFixed(2); applyView(); });
+$('rough').addEventListener('input', e => { V.pbrTouched = true; V.rough = +e.target.value / 100; $('rouV').textContent = V.rough.toFixed(2); applyView(); });
 
 
 /* ---- layers (height cut) ---- */
@@ -893,18 +917,24 @@ function showModel(obj){
   applyView(); setLayer(100);
   $('empty').style.display = 'none'; resetView();
 }
-function resetView(){
+const VIEWS = {front:[0, 0.12, 1], side:[1, 0.12, 0], back:[0, 0.12, -1], top:[0, 1, 0.001]};
+$('views').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  controls.autoRotate = false; $('tRotate').setAttribute('aria-pressed', false);
+  resetView(VIEWS[b.dataset.v]);
+});
+function resetView(dirArr){
   let hgt = 1, wid = 1;
   if (model){ const bb = new THREE.Box3().setFromObject(model), s = bb.getSize(new THREE.Vector3()); hgt = s.y; wid = Math.max(s.x, s.z); }
   const fov = camera.fov * Math.PI / 180, need = Math.max(hgt, wid / Math.max(camera.aspect, 0.5));
   const dist = need / 2 / Math.tan(fov / 2) * 1.35 + 0.2;
-  const dir = new THREE.Vector3(0.45, 0.28, 1).normalize();
+  const dir = (dirArr ? new THREE.Vector3(...dirArr) : new THREE.Vector3(0.45, 0.28, 1)).normalize();
   controls.target.set(0, hgt / 2, 0); camera.position.copy(dir.multiplyScalar(dist)).add(controls.target); controls.update();
 }
 
 resize();
 $('tRotate').addEventListener('click', () => { controls.autoRotate = !controls.autoRotate; $('tRotate').setAttribute('aria-pressed', controls.autoRotate); });
-$('tReset').addEventListener('click', resetView);
+$('tReset').addEventListener('click', () => resetView());
 $('tShot').addEventListener('click', screenshot);
 
 /* ---------- generate ---------- */
@@ -914,7 +944,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 async function generateApi(o){
   const fd = new FormData();
-  fd.append('image', S.file); fd.append('mode', o.mode); fd.append('quality', o.quality);
+  fd.append('image', S.file); fd.append('mode', o.mode === 'group' ? 'group' : 'individual'); fd.append('quality', o.quality);
   fd.append('texture', o.texture); fd.append('seed', o.seed); fd.append('max_objects', o.maxObjects);
   const mask = $('maskFile').files[0]; if (o.mode === 'group' && mask) fd.append('mask', mask);
   setProgress(2, 'Uploading');
@@ -1029,6 +1059,10 @@ async function generateCloud(o){
   const auth = Object.assign({events: ['data', 'status']}, /^hf_/.test(tok) ? {token: tok} : {});
   o.faces = {low:10000, medium:50000, high:200000}[o.quality];
   const f = await cleanInput();
+  if (o.mode === 'multi'){
+    try{ return await generateMultiView(o, f, Client, handle_file, auth); }
+    catch(e){ const m = String(e.message || e); if (/quota/i.test(m)) throw Object.assign(new Error('Multi-view: ' + m), {quota: true}); toast('Multi-view failed (' + m.slice(0, 70) + '). Trying single-image models…', 6000); }
+  }
   if (o.mode === 'group'){
     setProgress(4, 'Finding objects');
     const seg = await groupSegmentation(o.maxObjects);
@@ -1038,7 +1072,7 @@ async function generateCloud(o){
     setProgress(96, 'Downloading model');
     return {obj: await loadGlb(url), glbUrl: url, cloudMesh: null, via: 'MIDI-3D'};
   }
-  const pick = $('cloudModel').value, order = pick === 'auto' ? ['trellis', 'hunyuan', 'triposg', 'sf3d'] : [pick];
+  const pick = $('cloudModel').value, order = pick === 'auto' ? ['hunyuan', 'trellis', 'triposg', 'sf3d'] : [pick];
   const fails = [];
   for (const key of order){
     const M = CLOUD[key], set = {};
@@ -1238,7 +1272,7 @@ function buildRelief(o, W, H, mask0, heightFn, depth){
   const {lab, keep: k0} = components(mask, W, H, o.mode === 'group' ? o.maxObjects : 1e9);
   if (!k0.length) throw new Error('No object found. Try an image with a plainer background.');
   let keep = k0;
-  if (o.mode === 'individual'){ for (let i = 0; i < W*H; i++) if (lab[i] && k0.includes(lab[i])) lab[i] = k0[0]; else lab[i] = 0; keep = [k0[0]]; }
+  if (o.mode !== 'group'){ for (let i = 0; i < W*H; i++) if (lab[i] && k0.includes(lab[i])) lab[i] = k0[0]; else lab[i] = 0; keep = [k0[0]]; }
   const dist = new Float32Array(W*H);
   for (let i = 0; i < W*H; i++) dist[i] = lab[i] ? 1e9 : 0;
   for (let pass = 0; pass < 2; pass++){
@@ -1259,6 +1293,7 @@ function buildRelief(o, W, H, mask0, heightFn, depth){
   ax.save(); ax.translate(W * 2, 0); ax.scale(-1, 1);
   ax.drawImage(o.subject === 'person' ? personBack(front, W, H, lab, keep) : front, 0, 0);
   ax.restore();
+  if (o.mode === 'multi' && S.mv.back){ ax.drawImage(S.mv.back.img, W, 0, W, H); } // a back photo is already seen from behind
   const tex = new THREE.CanvasTexture(atlas); tex.encoding = THREE.sRGBEncoding;
   const group = new THREE.Group(), sx = 1 / Math.max(W, H);
   keep.forEach((id, gi) => {
@@ -1560,7 +1595,7 @@ function updateProp(){
   if (!it || !model){ dl.innerHTML = '<dt>Model</dt><dd>None loaded</dd>'; return; }
   let tris = 0, verts = 0;
   V.parts.forEach(({mesh}) => { const g = mesh.geometry; tris += g.index ? g.index.count/3 : g.attributes.position.count/3; verts += g.attributes.position.count; });
-  const rows = [['Name', it.name || 'Untitled'], ['Engine', (ENGINE_BADGE[it.engine] || it.engine) + (it.via ? ' · ' + it.via : '')], ['Type', it.mode === 'group' ? 'Group' : it.mode === 'individual' ? 'Single' : '–'],
+  const rows = [['Name', it.name || 'Untitled'], ['Engine', (ENGINE_BADGE[it.engine] || it.engine) + (it.via ? ' · ' + it.via : '')], ['Type', it.mode === 'group' ? 'Group' : it.mode === 'multi' ? 'Multi-view' : it.mode === 'individual' ? 'Single' : '–'],
     ['Triangles', Math.round(tris).toLocaleString()], ['Vertices', verts.toLocaleString()], ['Parts', String(V.parts.length)], ['Created', new Date(it.created).toLocaleString()]];
   dl.innerHTML = '';
   rows.forEach(([k, v]) => { const dt = document.createElement('dt'), dd = document.createElement('dd'); dt.textContent = k; dd.textContent = v; dl.append(dt, dd); });
@@ -1825,7 +1860,7 @@ $('texAI').addEventListener('click', async () => {
 
 
 /* ================= v3: environment, overlays, topology, segmentation, print, history ================= */
-renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1;
+renderer.toneMapping = THREE.LinearToneMapping; renderer.toneMappingExposure = 1;
 const pmrem = new THREE.PMREMGenerator(renderer);
 const envTex = pmrem.fromScene(new THREE.RoomEnvironment(), 0.04).texture;
 scene.environment = envTex;
@@ -1844,7 +1879,7 @@ $('envs').addEventListener('click', e => {
   $('vp').style.background = E.bg; hemi.color.set(E.hemi[0]); hemi.groundColor.set(E.hemi[1]); key.color.set(E.key); rim.color.set(E.rim);
   [...$('envs').children].forEach(x => x.setAttribute('aria-pressed', x === b));
 });
-$('tFit').addEventListener('click', resetView);
+$('tFit').addEventListener('click', () => resetView());
 $('fov').addEventListener('input', e => { camera.fov = +e.target.value; $('fovV').textContent = e.target.value + '°'; resize(); });
 
 /* reference image + hologram rain */
@@ -2165,6 +2200,59 @@ function persist(it){ const rec = Object.assign({}, it); delete rec.obj; dbDo('r
 let favOnly = false;
 $('afAll').addEventListener('click', () => { favOnly = false; $('afAll').setAttribute('aria-pressed', true); $('afFav').setAttribute('aria-pressed', false); renderAssets(); });
 $('afFav').addEventListener('click', () => { favOnly = true; $('afAll').setAttribute('aria-pressed', false); $('afFav').setAttribute('aria-pressed', true); renderAssets(); });
+
+/* ---- multi-view input (front + back / left / right) ---- */
+S.mv = {back:null, left:null, right:null, extra:[]};
+function setView(slot, file, ai){
+  const el = document.querySelector('.mvslot[data-v="' + slot + '"]');
+  if (!file){ S.mv[slot] = null; el.classList.remove('has'); const im = el.querySelector('img'); if (im) im.remove(); const t = el.querySelector('.ai'); if (t) t.remove(); return; }
+  const url = URL.createObjectURL(file), img = new Image();
+  img.onload = () => {
+    S.mv[slot] = {file, img, ai: !!ai};
+    let im = el.querySelector('img'); if (!im){ im = document.createElement('img'); im.alt = slot + ' view'; el.prepend(im); }
+    im.src = url; el.classList.add('has');
+    let t = el.querySelector('.ai'); if (ai && !t){ t = document.createElement('span'); t.className = 'ai'; t.textContent = 'AI'; el.append(t); } else if (!ai && t) t.remove();
+  };
+  img.src = url;
+}
+document.querySelectorAll('.mvslot[data-v] input').forEach(inp => inp.addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) setView(inp.closest('.mvslot').dataset.v, f, false); }));
+document.querySelectorAll('.mvslot .rm').forEach(b => b.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); setView(b.closest('.mvslot').dataset.v, null); }));
+async function urlToFile(u, name){ const b = await (await fetch(u)).blob(); return new File([b], name, {type: b.type || 'image/png'}); }
+// MV-Adapter (VAST) draws 6 views around the object: 0°, 45°, 90°, 180°, 270°, 315°
+async function aiViews(f, Client, handle_file, auth, p0, p1){
+  const app = await Client.connect('VAST-AI/MV-Adapter-I2MV-SDXL', auth);
+  const res = await runJob(app, '/infer', ['high quality, detailed, consistent', handle_file(f), true, +$('seed').value || 0, false, 3.0, 30, 1.0, 'watermark, ugly, deformed, noisy, blurry, low contrast'], 'MV-Adapter · drawing the back and sides', p0, p1);
+  const urls = (res[0] || []).map(x => fileUrl(x.image || x)).filter(Boolean);
+  if (urls.length < 4) throw new Error('MV-Adapter returned ' + urls.length + ' views');
+  const files = await Promise.all(urls.map((u, i) => urlToFile(u, 'view' + i + '.png')));
+  if (!S.mv.back || S.mv.back.ai) setView('back', files[3], true);
+  S.mv.extra = files;
+  return files;
+}
+$('mvGen').addEventListener('click', async () => {
+  if (!S.img) return toast('Upload the front image first.');
+  if (S.busy) return;
+  S.busy = true; const btn = $('mvGen'); btn.disabled = true; btn.textContent = 'Drawing views…';
+  try{
+    const {Client, handle_file} = await gradio(); const tok = $('hfToken').value.trim();
+    await aiViews(await cleanInput(), Client, handle_file, Object.assign({events:['data','status']}, /^hf_/.test(tok) ? {token: tok} : {}), 5, 95);
+    setProgress(100, 'Views ready'); $('mvNote').textContent = 'AI drew the back view (marked AI). Check it looks right, replace it with a real photo if you have one, then Generate.';
+  }catch(e){ toast('Could not draw the views: ' + (e.message || e), 8000); }
+  finally{ S.busy = false; btn.disabled = false; btn.textContent = 'AI-generate back & side views'; }
+});
+async function generateMultiView(o, f, Client, handle_file, auth){
+  if (!S.mv.back) await aiViews(f, Client, handle_file, auth, 4, 40);
+  const back = S.mv.back.file, left = S.mv.left && S.mv.left.file, right = S.mv.right && S.mv.right.file;
+  // Hunyuan3D-2mv takes labelled views; AI side views are left out because their left/right labels are not guaranteed
+  const app = await Client.connect('tencent/Hunyuan3D-2mv', auth);
+  const ep = o.texture ? '/generation_all' : '/shape_generation';
+  const res = await runJob(app, ep, [null, null, handle_file(f), handle_file(back), left ? handle_file(left) : null, right ? handle_file(right) : null, 5, 5.0, o.seed, 256, true, 8000, false],
+    'Hunyuan3D-2mv · building from ' + (2 + !!left + !!right) + ' views', 42, 94);
+  const url = fileUrl(o.texture ? (res[1] || res[0]) : res[0]);
+  if (!url) throw new Error('Hunyuan3D-2mv returned no 3D file');
+  setProgress(96, 'Downloading model');
+  return {obj: await loadGlb(url), glbUrl: url, cloudMesh: null, via: 'Hunyuan3D-2mv'};
+}
 
 /* ---- free GPU server + HF account ---- */
 function askChoice(why){

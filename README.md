@@ -66,6 +66,10 @@ TripoSG and MIDI-3D produce **geometry**. The *Texture* switch colours the mesh 
 
 The notebook runs `backend/server.py` with `FORMA3D_ENGINE=hunyuan` and exposes it through a free Cloudflare quick tunnel. Opening the printed link (`…/frontend/?server=https://…trycloudflare.com`) connects the studio, and **HD Model** then uses that GPU.
 
+## Multi-view: accurate backs
+
+Pick **Multi-view** in the Generate card. Upload real back / left / right photos for the closest match, or press **AI-generate back & side views** (MV-Adapter by VAST draws them from the front image). The views go to **Hunyuan3D-2mv**, which builds the model from all of them, so the back is modelled instead of guessed. On Hugging Face this uses two of the free daily runs (views + model).
+
 ## Workspace features
 
 - **Views:** Solid, Textured, Normal · smooth/flat shading · PBR on/off with metallic and roughness · styles: Unlit, Cartoon (toon + outline), Sketch (hatching), Hologram · 16 render modes in total
