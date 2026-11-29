@@ -269,6 +269,7 @@ textarea{font:inherit;font-size:14px;color:var(--ink);background:rgba(0,0,0,.3);
         <div class="row" style="border:0;padding:2px 2px"><span style="font-size:13px">Back side</span>
           <div class="pills" id="subject"><button type="button" data-s="object" aria-pressed="true">Object</button><button type="button" data-s="person" aria-pressed="false">Person</button></div></div>
         <p class="note" id="subjectNote" style="padding:0 2px"></p>
+        <div class="row" id="peopleRow" style="border:0;padding:2px 2px" hidden><span style="font-size:13px" id="peopleTxt">People in the photo</span><button type="button" class="mini" id="peopleBtn">Check people</button></div>
         <div id="mvBox" hidden>
           <div class="mvgrid" id="mvGrid">
             <label class="mvslot" data-v="back"><b>Back</b><span>Upload or<br>AI-generate</span><input type="file" accept="image/png,image/jpeg,image/webp"><button type="button" class="rm" aria-label="Remove back view">✕</button></label>
@@ -530,6 +531,20 @@ textarea{font:inherit;font-size:14px;color:var(--ink);background:rgba(0,0,0,.3);
   <button class="btn" id="chQuick" style="background:transparent;color:#fff;border:1px solid rgba(255,255,255,.4)">Make a Quick Mesh now (lower quality)</button>
   <button class="btn" id="chCancel" style="background:transparent;color:#e7e4ff;border:0">Cancel</button>
 </div></div>
+<div class="modal" id="peopleModal" role="dialog" aria-modal="true" aria-labelledby="peopleTitle"><div class="mbox" style="width:min(760px,94vw);max-height:94vh;overflow:auto">
+  <h3 id="peopleTitle">People in this photo <button class="mini" id="peopleClose" style="color:#fff;border-color:rgba(255,255,255,.4)">✕</button></h3>
+  <p class="note" id="peopleNote" style="color:#e7e4ff;margin:0">Each colour is one person. Each person is built as their own 3D model and placed as in the photo. If part of someone has the wrong colour, pick that person below and click the part.</p>
+  <div class="pills" id="peopleChips" style="flex-wrap:wrap"></div>
+  <div style="position:relative;display:grid;place-items:center;background:#15161c;border-radius:12px;padding:6px">
+    <canvas id="peopleCv" style="max-width:100%;max-height:58vh;cursor:crosshair;border-radius:8px"></canvas>
+    <div id="peopleBusy" hidden style="position:absolute;inset:0;display:grid;place-items:center;background:rgba(0,0,0,.45);border-radius:12px;font-weight:600">Finding people…</div>
+  </div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap">
+    <button class="btn" id="peopleUndo" style="background:rgba(255,255,255,.18);color:#fff;flex:1">Undo last click</button>
+    <button class="btn" id="peopleClear" style="background:rgba(255,255,255,.18);color:#fff;flex:1">Clear clicks</button>
+    <button class="btn" id="peopleDone" style="flex:1">Done</button>
+  </div>
+</div></div>
 <div class="modal" id="helpModal" role="dialog" aria-modal="true" aria-labelledby="helpTitle"><div class="mbox">
   <h3 id="helpTitle">View models <button class="mini" id="helpClose" style="color:#fff;border-color:rgba(255,255,255,.4)">✕</button></h3>
   <section><h5>Rotate</h5><ul><li>Left-click and drag</li><li>One finger drag on touch screens</li></ul></section>
@@ -569,17 +584,75 @@ const drop = $('drop');
 ['dragleave','drop'].forEach(ev => drop.addEventListener(ev, e => {e.preventDefault(); drop.classList.remove('over');}));
 drop.addEventListener('drop', e => { const f = e.dataTransfer.files[0]; if (f) setFile(f); });
 $('file').addEventListener('change', e => { const f = e.target.files[0]; if (f) setFile(f); });
-$('clear').addEventListener('click', e => { e.preventDefault(); S.file = null; S.img = null; $('preview').hidden = true; $('dropTxt').hidden = false; $('clear').style.display = 'none'; $('file').value=''; $('go').disabled = true; });
+$('clear').addEventListener('click', e => { e.preventDefault(); S.file = null; S.img = null; S.hints = []; S.peopleN = null; setTimeout(syncPeopleRow); $('preview').hidden = true; $('dropTxt').hidden = false; $('clear').style.display = 'none'; $('file').value=''; $('go').disabled = true; });
 
 function setFile(f){
   if (!/^image\/(png|jpeg|webp)$/.test(f.type)) return toast('Please choose a PNG, JPG or WEBP image.');
   if (f.size > 20*1024*1024) return toast('That image is over 20 MB.');
-  S.file = f;
+  S.file = f; S.hints = []; S.peopleN = null; syncPeopleRow();
   const url = URL.createObjectURL(f);
   const im = new Image();
-  im.onload = () => { S.img = im; $('preview').src = url; $('preview').hidden = false; $('dropTxt').hidden = true; $('clear').style.display = 'grid'; syncRef(); if (document.querySelector('[data-panel=image].on')) syncImageTool(); $('go').disabled = S.busy; };
+  im.onload = () => { S.img = im; syncPeopleRow(); $('preview').src = url; $('preview').hidden = false; $('dropTxt').hidden = true; $('clear').style.display = 'grid'; syncRef(); if (document.querySelector('[data-panel=image].on')) syncImageTool(); $('go').disabled = S.busy; };
   im.src = url;
 }
+
+/* ---------- people check (GPU server): who is who, fixed with clicks ---------- */
+const PCOL = [[239,68,68],[59,130,246],[34,197,94],[245,158,11],[168,85,247],[20,184,166]];
+S.hints = []; S.peopleN = null; S.peopleSel = 1; S.peopleLab = null;
+function syncPeopleRow(){
+  $('peopleRow').hidden = !(S.api && S.file);
+  $('peopleTxt').textContent = S.peopleN == null ? 'People in the photo' :
+    (S.peopleN < 2 ? 'One subject: built as one model' : S.peopleN + ' people, built separately') + (S.hints.length ? ' · ' + S.hints.length + ' fix' + (S.hints.length > 1 ? 'es' : '') : '');
+}
+async function fetchPeople(){
+  $('peopleBusy').hidden = false;
+  try{
+    const fd = new FormData(); fd.append('image', S.file); fd.append('hints', JSON.stringify(S.hints)); fd.append('max_people', $('maxObj').value || 6);
+    const r = await fetchRetry(API + '/api/people', {method:'POST', body:fd}, 'Finding people', 2);
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
+    const j = await r.json();
+    S.peopleN = j.people;
+    S.peopleLab = null;
+    if (j.labels){ const im = new Image(); await new Promise((ok, no) => { im.onload = ok; im.onerror = no; im.src = j.labels; }); S.peopleLab = im; }
+    if (S.peopleSel > Math.max(1, S.peopleN)) S.peopleSel = 1;
+    drawPeople(); peopleChips(); syncPeopleRow();
+  }catch(e){ toast('Could not check people: ' + (e.message || e), 8000); }
+  finally{ $('peopleBusy').hidden = true; }
+}
+function peopleChips(){
+  const box = $('peopleChips'); box.innerHTML = '';
+  if (!S.peopleN || S.peopleN < 2){ box.innerHTML = '<span class="note" style="color:#e7e4ff">Only one subject found, so this photo is built as one model.</span>'; return; }
+  for (let i = 1; i <= S.peopleN; i++){
+    const b = document.createElement('button'); b.type = 'button'; b.setAttribute('aria-pressed', i === S.peopleSel);
+    b.innerHTML = '<span style="display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;background:rgb(' + PCOL[(i-1) % 6] + ')"></span>Person ' + i;
+    b.addEventListener('click', () => { S.peopleSel = i; peopleChips(); });
+    box.appendChild(b);
+  }
+}
+function drawPeople(){
+  const im = S.img; if (!im) return;
+  const cv = $('peopleCv'), W = im.naturalWidth, H = im.naturalHeight, k = Math.min(1, 1100 / Math.max(W, H));
+  cv.width = Math.round(W * k); cv.height = Math.round(H * k);
+  const g = cv.getContext('2d'); g.clearRect(0, 0, cv.width, cv.height); g.drawImage(im, 0, 0, cv.width, cv.height);
+  if (S.peopleLab){
+    const o = document.createElement('canvas'); o.width = cv.width; o.height = cv.height;
+    const og = o.getContext('2d'); og.imageSmoothingEnabled = false; og.drawImage(S.peopleLab, 0, 0, cv.width, cv.height);
+    const lab = og.getImageData(0, 0, cv.width, cv.height).data, px = g.getImageData(0, 0, cv.width, cv.height), d = px.data;
+    for (let p = 0; p < d.length; p += 4){ const v = lab[p]; if (!v) continue; const c = PCOL[(v - 1) % 6]; d[p] = d[p] * .55 + c[0] * .45; d[p+1] = d[p+1] * .55 + c[1] * .45; d[p+2] = d[p+2] * .55 + c[2] * .45; }
+    g.putImageData(px, 0, 0);
+  }
+  S.hints.forEach(([i, x, y]) => { g.beginPath(); g.arc(x * k, y * k, Math.max(6, cv.width / 90), 0, 7); g.fillStyle = 'rgb(' + PCOL[(i-1) % 6] + ')'; g.fill(); g.lineWidth = 3; g.strokeStyle = '#fff'; g.stroke(); });
+}
+$('peopleBtn').addEventListener('click', () => { $('peopleModal').classList.add('on'); drawPeople(); peopleChips(); fetchPeople(); });
+$('peopleCv').addEventListener('click', e => {
+  if (!S.img || $('peopleBusy').hidden === false) return;
+  const r = e.currentTarget.getBoundingClientRect();
+  const x = (e.clientX - r.left) / r.width * S.img.naturalWidth, y = (e.clientY - r.top) / r.height * S.img.naturalHeight;
+  S.hints.push([S.peopleSel, Math.round(x), Math.round(y)]); drawPeople(); fetchPeople();
+});
+$('peopleUndo').addEventListener('click', () => { if (S.hints.length){ S.hints.pop(); fetchPeople(); } });
+$('peopleClear').addEventListener('click', () => { if (S.hints.length){ S.hints = []; fetchPeople(); } });
+['peopleDone','peopleClose'].forEach(id => $(id).addEventListener('click', () => { $('peopleModal').classList.remove('on'); syncPeopleRow(); }));
 
 /* ---------- mode ---------- */
 function setMode(m){
@@ -975,6 +1048,7 @@ async function generateApi(o){
   fd.append('image', S.file); fd.append('mode', o.mode === 'group' ? 'group' : 'individual'); fd.append('quality', o.quality);
   fd.append('texture', o.texture); fd.append('seed', o.seed); fd.append('max_objects', o.maxObjects);
   const mask = $('maskFile').files[0]; if (o.mode === 'group' && mask) fd.append('mask', mask);
+  if (S.hints && S.hints.length) fd.append('hints', JSON.stringify(S.hints));
   if (o.mode === 'multi' && S.mv.back) fd.append('back', S.mv.back.file);
   setProgress(2, 'Uploading to your GPU');
   const r = await fetchRetry(API + '/api/generate', {method:'POST', body:fd}, 'Uploading', 3);
@@ -1027,7 +1101,7 @@ function useServer(j){
   $('modeTxt').textContent = 'GPU server: ' + String(j.engine || 'connected');
   $('serverUrl').value = API; $('serverNote').textContent = 'Connected · engine: ' + String(j.engine) + '. HD Model uses your GPU.';
   $('engineNote').textContent = j.engine === 'mock' ? 'Your backend is in mock mode. Set FORMA3D_ENGINE=hunyuan on a GPU server for real AI models.' : '';
-  setEngineUI(); syncTabsServer();
+  setEngineUI(); syncTabsServer(); syncPeopleRow();
   setTimeout(resumeJob, 500);
 }
 async function detect(){

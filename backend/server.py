@@ -3,6 +3,8 @@
   POST /api/generate   multipart form: image, mode=individual|group, quality, texture, seed,
                        max_objects, mask (optional, group mode)  -> {"job_id": ...}
   GET  /api/jobs/{id}  -> {"status", "progress", "stage", "result_url", "error"}
+  POST /api/people     multipart form: image, hints (JSON [[person, x, y], ...]) -> {"people", "labels"}
+                       (labels: PNG data URL, pixel value = person number, 0 = background)
   GET  /api/health     -> {"engine": ...}
   GET  /               -> the web UI (frontend/index.html)
 
@@ -95,6 +97,7 @@ async def generate(
     max_objects: int = Form(6),
     mask: UploadFile | None = File(None),
     back: UploadFile | None = File(None),
+    hints: str = Form(""),
 ):
     if mode not in ("individual", "group"):
         raise HTTPException(400, "mode must be 'individual' or 'group'")
@@ -119,10 +122,51 @@ async def generate(
         back_path.write_bytes(await _read_limited(back))
     params = dict(image_path=img_path, back_path=back_path, mode=mode, faces=QUALITY_FACES[quality], texture=texture,
                   seed=seed, max_objects=max(2, min(12, max_objects)), mask_path=mask_path, work_dir=job_dir)
+    h = _hints(hints)
+    if h:
+        params["hints"] = h
     with lock:
         jobs[job_id] = {"status": "queued", "progress": 0, "stage": "Queued", "result_url": None, "error": None, "warning": None}
     pool.submit(_run, job_id, params)
     return {"job_id": job_id}
+
+
+def _hints(text):
+    """[[person (1-based), x, y], ...] from the studio -> [(person 0-based, x, y), ...]"""
+    import json
+    try:
+        return [(int(p) - 1, float(x), float(y)) for p, x, y in json.loads(text or "[]")][:64]
+    except Exception:
+        raise HTTPException(400, "hints must be a JSON list of [person, x, y]")
+
+
+@app.post("/api/people")
+async def people(image: UploadFile = File(...), hints: str = Form(""), max_people: int = Form(6)):
+    """Split the photo into people (same method as generation), so the user can check and fix it."""
+    import asyncio
+    import base64
+    import io
+    import numpy as np
+    from PIL import Image
+    if not hasattr(engine, "people"):
+        raise HTTPException(501, f"The {engine.name} engine can't split people")
+    data = await _read_limited(image)
+    tmp = OUT / f"people_{uuid.uuid4().hex[:8]}.png"
+    tmp.write_bytes(data)
+    try:
+        # same queue as generation, so it never fights a running job for the GPU
+        masks = await asyncio.get_running_loop().run_in_executor(
+            pool, lambda: engine.people(tmp, hints=_hints(hints), max_people=max(2, min(6, max_people))))
+    finally:
+        tmp.unlink(missing_ok=True)
+    if not masks:
+        return {"people": 0, "labels": None}
+    lab = np.zeros(masks[0].shape, np.uint8)
+    for i, m in enumerate(masks):
+        lab[m] = i + 1
+    buf = io.BytesIO()
+    Image.fromarray(lab).save(buf, "PNG")
+    return {"people": len(masks), "labels": "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()}
 
 
 @app.get("/api/jobs/{job_id}")

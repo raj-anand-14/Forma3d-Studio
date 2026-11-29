@@ -111,7 +111,11 @@ def export_scene(meshes: list[trimesh.Trimesh], output_path: Path):
 class MockEngine:
     name = "mock"
 
-    def generate(self, *, image_path, back_path=None, mode, faces, texture, seed, max_objects, mask_path, work_dir, output_path, progress):
+    def people(self, image_path, hints=(), max_people=6):
+        from group import split_people
+        return split_people(Image.open(image_path), max_people=max_people, hints=hints or ())
+
+    def generate(self, *, image_path, back_path=None, mode, faces, texture, seed, max_objects, mask_path, work_dir, output_path, progress, hints=()):
         img = Image.open(image_path)
         progress(15, "Removing background")
         import time
@@ -202,7 +206,7 @@ class TripoEngine:
         scene = trimesh.load(glbs[-1], force="scene")
         return [g for g in scene.dump()]  # one mesh per object, placed in the scene
 
-    def generate(self, *, image_path, back_path=None, mode, faces, texture, seed, max_objects, mask_path, work_dir, output_path, progress):
+    def generate(self, *, image_path, back_path=None, mode, faces, texture, seed, max_objects, mask_path, work_dir, output_path, progress, hints=()):
         if mode == "individual":
             meshes = self._individual(image_path, faces, texture, seed, progress)
         else:
@@ -346,7 +350,7 @@ class HunyuanEngine:
         except Exception:
             pass
 
-    def generate(self, *, image_path, back_path=None, mode, faces, texture, seed, max_objects, mask_path, work_dir, output_path, progress):
+    def generate(self, *, image_path, back_path=None, mode, faces, texture, seed, max_objects, mask_path, work_dir, output_path, progress, hints=()):
         import torch
         from hy3dgen.shapegen import DegenerateFaceRemover, FaceReducer, FloaterRemover
 
@@ -371,7 +375,7 @@ class HunyuanEngine:
             try:
                 progress(25, "Looking for people")
                 from group import split_people
-                people = split_people(image, max_people=max(2, min(int(max_objects or 4), 6)))
+                people = split_people(image, max_people=max(2, min(int(max_objects or 4), 6)), hints=hints or ())
             except Exception as e:  # detector missing / failed: build the whole image as one model
                 print("[forma3d] person split skipped:", repr(e), flush=True)
             if len(people) >= 2:
@@ -407,6 +411,17 @@ class HunyuanEngine:
                 self.warning = (self.warning + " | " if self.warning else "") + f"Could not add the extra detail ({e}); this is the {faces // split:,}-face model."
             dense = None
         progress(94, "Exporting GLB")
+
+    def people(self, image_path, hints=(), max_people=6):
+        """Who is where in the photo (for the studio's 'check people' step): list of masks, largest first."""
+        from group import split_people
+        image = Image.open(image_path)
+        if image.mode != "RGBA" or np.asarray(image.convert("RGBA"))[..., 3].min() > 250:
+            if self.rembg is None:
+                from hy3dgen.rembg import BackgroundRemover
+                self.rembg = BackgroundRemover()
+            image = self.rembg(image.convert("RGB"))
+        return split_people(image, max_people=max_people, hints=hints or ())
 
     def _generate_people(self, image, masks, *, faces, huge, split, octree, seed, texture, work_dir, output_path, progress):
         """Group photo: one model per person (sharper faces/hands, no fused bodies), placed as in the photo."""
