@@ -9,8 +9,10 @@ texture baked in, so no separate painting step is needed. On GPUs without native
 Turing) the bf16 flow models stay bf16 in RAM and run in float32 on the GPU; low-VRAM mode keeps one model on the GPU at
 a time (~10-12 GB peak), which fits a 15 GB T4.
 """
+import faulthandler
 import json
 import os
+import signal
 import shutil
 import sys
 import time
@@ -135,7 +137,25 @@ def lean_naf():
     print("[pixal3d] NAF runs one head at a time (fits a 15 GB GPU)", flush=True)
 
 
+def trace_stages(pipe):
+    """Timestamped prints around the slow stages (kill -USR1 <pid> also dumps the Python stack)."""
+    import torch
+    for name in ("decode_shape_slat", "decode_tex_slat", "decode_latent", "sample_tex_slat"):
+        real = getattr(pipe, name, None)
+        if real is None:
+            continue
+
+        def wrapped(*a, _real=real, _name=name, **kw):
+            t = time.time()
+            print(f"[pixal3d] {_name} start (GPU {torch.cuda.memory_allocated() / 2**30:.1f} GB)", flush=True)
+            out = _real(*a, **kw)
+            print(f"[pixal3d] {_name} done in {time.time() - t:.0f}s (peak GPU {torch.cuda.max_memory_allocated() / 2**30:.1f} GB)", flush=True)
+            return out
+        setattr(pipe, name, wrapped)
+
+
 def main(jobs_path):
+    faulthandler.register(signal.SIGUSR1, all_threads=True)
     import torch
     sys.path.insert(0, REPO)
     os.chdir(REPO)
@@ -165,6 +185,7 @@ def main(jobs_path):
             pipe = real_init(model_path, device=device, low_vram=low_vram)
             if not native_bf16 and model_path == PX3D.MODEL_PATH:
                 upcast_on_gpu(pipe)
+            trace_stages(pipe)
             cache[key] = pipe
         return cache[key]
     PX3D.init_pipeline = init_pipeline
