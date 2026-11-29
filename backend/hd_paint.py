@@ -74,7 +74,45 @@ def decontaminate(rgba, band=3):
     return Image.fromarray(arr)
 
 
-def align_photo(photo, normal_map, generated):
+def depth_edges(position_map, size, jump=6):
+    """Pixels where the surface jumps in depth (one body part in front of another), from the rendered
+    position map. Photo and mesh never line up exactly there, so one person's colours would bleed onto
+    the other: those bands are left to the AI view."""
+    pm = np.asarray(position_map.convert("RGB").resize(size, Image.NEAREST)).astype(np.int16)
+    fg = ~np.all(pm >= 250, axis=-1)
+    d = np.zeros(pm.shape[:2], np.int16)
+    d[:, 1:] = np.maximum(d[:, 1:], np.abs(pm[:, 1:] - pm[:, :-1]).max(-1))
+    d[1:, :] = np.maximum(d[1:, :], np.abs(pm[1:] - pm[:-1]).max(-1))
+    inner = ndimage.binary_erosion(fg, iterations=2)  # outline vs background is handled elsewhere
+    return (d > jump) & inner
+
+
+def match_palette(view, normal_map, photo, lum=0.5):
+    """Make an AI-drawn view use the photo's colours: its saturation distribution is matched to the
+    photo's (no invented red fists on a mostly grey outfit), and brightness is pulled halfway towards
+    the photo's (no darker back)."""
+    W, H = view.size
+    sil = _silhouette(normal_map, (W, H))
+    p = np.asarray(photo.convert("RGBA"))
+    pa = p[..., 3] > 127
+    if sil.sum() < 500 or pa.sum() < 500:
+        return view
+    hsv_v = np.asarray(view.convert("RGB").convert("HSV")).astype(np.float32)
+    hsv_p = np.asarray(Image.fromarray(p[..., :3]).convert("HSV")).astype(np.float32)[pa]
+    q = np.linspace(0, 100, 257)
+
+    def cdf_map(src, ref):
+        sq, rq = np.percentile(src, q), np.percentile(ref, q)
+        sq = np.maximum.accumulate(sq + np.arange(len(sq)) * 1e-4)
+        return np.interp(src, sq, rq)
+
+    out = hsv_v.copy()
+    out[..., 1][sil] = cdf_map(hsv_v[..., 1][sil], hsv_p[:, 1])
+    out[..., 2][sil] = (1 - lum) * hsv_v[..., 2][sil] + lum * cdf_map(hsv_v[..., 2][sil], hsv_p[:, 2])
+    return Image.fromarray(out.clip(0, 255).astype(np.uint8), "HSV").convert("RGB")
+
+
+def align_photo(photo, normal_map, generated, position_map=None):
     """Paste the photo onto the generated view, fitted to the mesh silhouette. Returns (image, overlap 0..1)."""
     W, H = generated.size
     sil = _silhouette(normal_map, (W, H))
@@ -92,6 +130,9 @@ def align_photo(photo, normal_map, generated):
     keep = (ca[..., 3] > 200) & sil
     # edge colours were already cleaned (decontaminate), so only a light trim where photo and mesh disagree
     keep = ndimage.binary_erosion(keep, iterations=max(2, W // 512))
+    if position_map is not None:
+        edges = depth_edges(position_map, (W, H))
+        keep &= ~ndimage.binary_dilation(edges, iterations=max(2, W // 256))
     alpha_f = ndimage.gaussian_filter(keep.astype(np.float32), sigma=max(1.0, W / 1400))[..., None]
     gen = np.asarray(generated.convert("RGB").resize((W, H)), dtype=np.float32)
     out = gen * (1 - alpha_f) + ca[..., :3].astype(np.float32) * alpha_f
@@ -112,6 +153,7 @@ def load_painter(subfolder=None):
         front_weight = float(os.environ.get("FORMA3D_FRONT_WEIGHT", "2.0"))
         photo_min_cos = float(os.environ.get("FORMA3D_PHOTO_MIN_COS", "0.45"))
         superres = os.environ.get("FORMA3D_SUPERRES", "")
+        palette = os.environ.get("FORMA3D_PALETTE", "1") != "0"
         upscaler = None
         photo_idx = ()
 
@@ -168,12 +210,14 @@ def load_painter(subfolder=None):
             for i in range(len(views)):
                 key = (elevs[i], azims[i])
                 if key in photos and key not in [(elevs[j], azims[j]) for j in idx]:
-                    views[i], iou = align_photo(photos[key][0], normal_maps[i], views[i].resize(size))
+                    views[i], iou = align_photo(photos[key][0], normal_maps[i], views[i].resize(size), position_maps[i])
                     weights[i] = max(weights[i], 0.5) * photos[key][1]
                     idx.append(i)
                     print(f"[paint] {'front' if key == (0, 0) else 'back'} photo applied (fit {iou:.0%})", flush=True)
                 else:
                     views[i] = self._upscale(views[i]).resize(size, Image.LANCZOS)
+                    if self.palette and original.mode == "RGBA":
+                        views[i] = match_palette(views[i], normal_maps[i], original)
             self.photo_idx = tuple(idx)
             texture, mask = self.bake_from_multiview(views, elevs, azims, weights, method=self.config.merge_method)
             texture = self.texture_inpaint(texture, (mask.squeeze(-1).cpu().numpy() * 255).astype(np.uint8))
