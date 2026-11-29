@@ -72,6 +72,69 @@ def upcast_on_gpu(pipe):
         print(f"[pixal3d] {name}: bf16 in RAM, float32 on the GPU", flush=True)
 
 
+class _LazyHR:
+    """Stands in for NAF's full-resolution feature map (1024 x 1024 x 1024 channels = 4 GB, plus 4 GB of
+    resized values). ProjGrid only samples it at the 3D grid's projected points, so it is computed one
+    attention head at a time and sampled right away: same numbers, a fraction of the GPU memory."""
+
+    def __init__(self, naf, image, features, size):
+        self.naf, self.image, self.features, self.size = naf, image, features, size
+
+    def sample(self, sample_fn):
+        import sys as _sys
+        import torch
+        import torch.nn.functional as F
+        from einops import rearrange
+        naf = self.naf
+        att = naf.upsampler
+        mod = _sys.modules[type(att).__module__]
+        n = att.num_heads
+        x = naf.image_encoder(self.image, output_size=self.size)
+        q, k = naf.query_encoder(x), naf.key_encoder(x, self.features)
+        hq, wq = q.shape[-2:]
+        hk, wk = k.shape[-2:]
+        dil = (hq // hk, wq // wk)
+        q = rearrange(q, "b (n d) h w -> b h w n d", n=n)
+        k = att._resize(k, size=(hq, wq), dtype=q.dtype)
+        dv = self.features.shape[1] // n
+        outs = []
+        for h in range(n):
+            v = F.interpolate(self.features[:, h * dv:(h + 1) * dv], size=(hq, wq), mode="nearest-exact")
+            v = v.to(q.dtype).permute(0, 2, 3, 1).unsqueeze(3).contiguous()  # b h w 1 d
+            qh, kh = q[:, :, :, h:h + 1].contiguous(), k[:, :, :, h:h + 1].contiguous()
+            if getattr(mod, "NATTEN_RECENT", False):
+                o = mod.na2d(qh, kh, v, kernel_size=att.kernel_size, dilation=dil, stride=1, backend="cutlass-fna")
+            else:
+                o = mod.legacy_attention(qh, kh, v, att.kernel_size, dil, scale=att.scale)
+            del v
+            o = o.squeeze(3).permute(0, 3, 1, 2)  # b d h w
+            outs.append(sample_fn(o))
+            del o
+            torch.cuda.empty_cache()
+        return torch.cat(outs, dim=-1)
+
+
+def lean_naf():
+    from pixal3d.trainers.flow_matching.mixins import image_conditioned_proj as icp
+    real_load, real_proj = icp.DinoV3ProjFeatureExtractor._load_naf, icp.ProjGrid.forward
+
+    def _load_naf(self):
+        real_load(self)
+        m = self.naf_model
+        if m is not None and not getattr(m, "_forma3d_lazy", False):
+            m.forward = lambda image, features, output_size, *a, **kw: _LazyHR(m, image, features, output_size)
+            m._forma3d_lazy = True
+
+    def proj_forward(self, features_map, *a, **kw):
+        if isinstance(features_map, _LazyHR):
+            kw["BHWC"] = False
+            return features_map.sample(lambda fm: real_proj(self, fm, *a, **kw))
+        return real_proj(self, features_map, *a, **kw)
+    icp.DinoV3ProjFeatureExtractor._load_naf = _load_naf
+    icp.ProjGrid.forward = proj_forward
+    print("[pixal3d] NAF runs one head at a time (fits a 15 GB GPU)", flush=True)
+
+
 def main(jobs_path):
     import torch
     sys.path.insert(0, REPO)
@@ -105,17 +168,11 @@ def main(jobs_path):
             cache[key] = pipe
         return cache[key]
     PX3D.init_pipeline = init_pipeline
-    naf = os.environ.get("PX_NAF")
-    if naf is None:  # the NAF feature upsampler needs > 4 GB extra at 1024: off on 15 GB GPUs
-        naf = "1" if torch.cuda.get_device_properties(0).total_memory > 20 * 2**30 else "0"
     try:
-        import natten  # noqa: F401  (needed by the NAF upsampler)
+        import natten  # noqa: F401  (the NAF upsampler needs it; the model is trained with NAF features)
     except Exception:
-        naf = "0"
-    if naf == "0":
-        print("[pixal3d] NAF upsampler off", flush=True)
-        for cfg in PX3D.IMAGE_COND_CONFIGS.values():
-            cfg["use_naf_upsample"] = False
+        raise SystemExit("natten is missing: Pixal3D needs it (re-run kaggle/pixal3d_setup.sh)")
+    lean_naf()
 
     jobs = json.load(open(jobs_path))
     real_to_glb = o_voxel.postprocess.to_glb
