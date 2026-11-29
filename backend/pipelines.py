@@ -548,7 +548,9 @@ class HunyuanEngine:
         tex = 4096 if faces >= 1_000_000 else 2048
         res = int(os.environ.get("FORMA3D_PX_RES", "1024"))
         people = []
-        if os.environ.get("FORMA3D_SPLIT_PEOPLE", "1") != "0":
+        # Pixal3D is pixel-aligned: the whole photo already gives separate, correctly touching bodies, in
+        # one run (~20 min on a T4) instead of one run per person. FORMA3D_PX_SPLIT=1 builds each person.
+        if os.environ.get("FORMA3D_PX_SPLIT", "0") == "1":
             try:
                 progress(22, "Looking for people")
                 from group import split_people
