@@ -256,6 +256,13 @@ class HunyuanEngine:
             back.save(work_dir / "back_subject.png")
             extra = [str(work_dir / "back_subject.png")]
         textured = work_dir / "textured.glb"
+        env = self._paint_env(tex_size)
+        progress(62, "Painting texture (Hunyuan3D-Paint, separate process)")
+        ok = self._run_paint([str(output_path), str(subject), str(textured)] + extra, env, progress)
+        if ok and textured.exists():
+            shutil.copyfile(textured, output_path)
+
+    def _paint_env(self, tex_size=None):
         env = dict(os.environ)
         paint_gpu = os.environ.get("FORMA3D_PAINT_GPU")  # e.g. "1" on Kaggle's 2 x T4: painting gets its own GPU
         if tex_size:
@@ -265,25 +272,49 @@ class HunyuanEngine:
         else:  # one GPU: give the painter all the memory (the shape model reloads from disk next time)
             self.shape = self.rembg = None
             self._free()
-        progress(62, "Painting texture (Hunyuan3D-Paint, separate process)")
+        return env
+
+    def _run_paint(self, args, env, progress, total=1):
+        """Run paint_worker.py; True on success, else sets self.warning and returns False."""
+        import subprocess
         worker = Path(__file__).with_name("paint_worker.py")
-        proc = subprocess.Popen([sys.executable, "-u", str(worker), str(output_path), str(subject), str(textured)] + extra,
+        proc = subprocess.Popen([sys.executable, "-u", str(worker)] + args,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env)
         tail = []
         for line in proc.stdout:
             print(line, end="", flush=True)
             tail = (tail + [line.strip()])[-15:]
             if line.startswith("[paint] painting"):
-                progress(75, "Painting texture")
+                k = line.split()[-1].split("/")[0] if "/" in line else "1"
+                done = int(k) - 1 if k.isdigit() else 0
+                progress(70 + int(18 * done / max(total, 1)), "Painting texture" + (f" (person {k} of {total})" if total > 1 else ""))
         code = proc.wait()
-        if code == 0 and textured.exists():
-            shutil.copyfile(textured, output_path)
-            return
+        if code == 0:
+            return True
         if code in (-9, 137):
             why = "it ran out of memory. On free Colab use the Kaggle notebook instead (more RAM, 2 GPUs)"
         else:
             why = next((l for l in reversed(tail) if l and not l.startswith("[")), f"exit code {code}")[:300]
         self.warning = "Texture painting failed, so this is the untextured shape: " + why
+        return False
+
+    def _shape(self, image, octree, seed):
+        """Hunyuan3D shape; on GPU out-of-memory retry at a lower octree resolution (768 -> 640 -> 512)."""
+        import torch
+        while True:
+            try:
+                with torch.inference_mode():
+                    mesh = self.shape(image=image, num_inference_steps=5 if self.turbo else 30, octree_resolution=octree,
+                                      guidance_scale=5.0, num_chunks=20000, mc_algo="mc",
+                                      generator=torch.Generator("cuda").manual_seed(int(seed)))[0]
+                return mesh, octree
+            except (torch.cuda.OutOfMemoryError, RuntimeError) as e:
+                if octree <= 512 or "out of memory" not in str(e).lower():
+                    raise
+                lower = 640 if octree > 640 else 512
+                print(f"[forma3d] octree {octree} ran out of GPU memory, retrying at {lower}", flush=True)
+                self._free()
+                octree = lower
 
     def _load_paint(self):
         if self.paint is None:
@@ -335,20 +366,19 @@ class HunyuanEngine:
             octree = int(os.environ.get("FORMA3D_OCTREE_HUGE", "640"))
         else:
             octree = 512 if faces >= 200_000 else 380
-        while True:
+        if os.environ.get("FORMA3D_SPLIT_PEOPLE", "1") != "0":
+            people = []
             try:
-                with torch.inference_mode():
-                    mesh = self.shape(image=image, num_inference_steps=5 if self.turbo else 30, octree_resolution=octree,
-                                      guidance_scale=5.0, num_chunks=20000, mc_algo="mc",
-                                      generator=torch.Generator("cuda").manual_seed(int(seed)))[0]
-                break
-            except (torch.cuda.OutOfMemoryError, RuntimeError) as e:
-                if octree <= 512 or "out of memory" not in str(e).lower():
-                    raise
-                lower = 640 if octree > 640 else 512
-                print(f"[forma3d] octree {octree} ran out of GPU memory, retrying at {lower}", flush=True)
-                self._free()
-                octree = lower
+                progress(25, "Looking for people")
+                from group import split_people
+                people = split_people(image, max_people=max(2, min(int(max_objects or 4), 6)))
+            except Exception as e:  # detector missing / failed: build the whole image as one model
+                print("[forma3d] person split skipped:", repr(e), flush=True)
+            if len(people) >= 2:
+                return self._generate_people(image, people, faces=faces, huge=huge, split=split, octree=octree,
+                                             seed=seed, texture=texture, work_dir=Path(work_dir),
+                                             output_path=output_path, progress=progress)
+        mesh, octree = self._shape(image, octree, seed)
         print(f"[forma3d] shape generated (octree {octree}, {len(mesh.faces):,} raw faces)", flush=True)
         progress(55, "Cleaning mesh")
         mesh = FloaterRemover()(mesh)
@@ -376,6 +406,80 @@ class HunyuanEngine:
                 print("[forma3d] densify failed:", repr(e), flush=True)
                 self.warning = (self.warning + " | " if self.warning else "") + f"Could not add the extra detail ({e}); this is the {faces // split:,}-face model."
             dense = None
+        progress(94, "Exporting GLB")
+
+    def _generate_people(self, image, masks, *, faces, huge, split, octree, seed, texture, work_dir, output_path, progress):
+        """Group photo: one model per person (sharper faces/hands, no fused bodies), placed as in the photo."""
+        import json
+        import trimesh
+        from hy3dgen.shapegen import DegenerateFaceRemover, FaceReducer, FloaterRemover
+        from group import _bbox, camera_sign, front_order, person_image, place
+
+        n = len(masks)
+        print(f"[forma3d] {n} people found: building each one separately", flush=True)
+        order = front_order(masks)
+        W, H = image.size
+        fulls, comps, viss, crops = [], [], [], []
+        for i, m in enumerate(masks):
+            comp, vis, full = person_image(image, m, [masks[j] for j in range(n) if j != i])
+            x0, y0, x1, y1 = _bbox(full)
+            pad = int(0.04 * max(x1 - x0, y1 - y0))
+            box = (max(0, x0 - pad), max(0, y0 - pad), min(W, x1 + pad), min(H, y1 + pad))
+            fulls.append(full)
+            comps.append(comp.crop(box))
+            viss.append(vis.crop(box))
+            crops.append(box)
+        areas = np.array([f.sum() for f in fulls], float)
+        share = areas / areas.sum()
+        meshes, denses = [], []
+        for i in range(n):
+            progress(25 + int(30 * i / n), f"Generating shape: person {i + 1} of {n}")
+            mesh, used = self._shape(comps[i], octree, seed)
+            print(f"[forma3d] person {i + 1}: octree {used}, {len(mesh.faces):,} raw faces", flush=True)
+            mesh = DegenerateFaceRemover()(FloaterRemover()(mesh))
+            meshes.append(mesh)
+        progress(56, "Placing the people as in the photo")
+        x0, y0, x1, y1 = crops[0]
+        sign, fit = camera_sign(meshes[0], fulls[0][y0:y1, x0:x1])
+        mats = place(meshes, fulls, order, sign)
+        print(f"[forma3d] camera side {sign:+d} (outline fit {fit:.0%}), front-to-back order {order}", flush=True)
+        jobs, finals = [], []
+        for i in range(n):
+            target = max(20_000, int(faces * share[i]))
+            denses.append(meshes[i] if huge else None)
+            low = FaceReducer()(meshes[i], max_facenum=-(-target // split) if huge else target)
+            shape_path = work_dir / f"person{i + 1}_shape.glb"
+            low.export(str(shape_path))
+            comps[i].save(work_dir / f"person{i + 1}.png")
+            viss[i].save(work_dir / f"person{i + 1}_visible.png")
+            jobs.append({"mesh": str(shape_path), "image": str(work_dir / f"person{i + 1}.png"),
+                         "photo": str(work_dir / f"person{i + 1}_visible.png"),
+                         "out": str(work_dir / f"person{i + 1}_textured.glb")})
+            finals.append((shape_path, target))
+        painted = False
+        if texture:
+            (work_dir / "paint_jobs.json").write_text(json.dumps(jobs))
+            env = self._paint_env(os.environ.get("FORMA3D_TEX_SIZE_HUGE", "4096") if huge else None)
+            progress(62, f"Painting texture: {n} people (separate process)")
+            painted = self._run_paint([str(work_dir / "paint_jobs.json")], env, progress, total=n)
+        scene = trimesh.Scene()
+        for i in range(n):
+            src = jobs[i]["out"] if painted and Path(jobs[i]["out"]).exists() else str(finals[i][0])
+            if huge and denses[i] is not None:
+                progress(88 + int(5 * i / n), f"Adding detail: person {i + 1} of {n}")
+                from densify import densify
+                dst = str(work_dir / f"person{i + 1}_dense.glb")
+                try:
+                    if densify(src, denses[i], dst, finals[i][1]):
+                        src = dst
+                except Exception as e:
+                    print("[forma3d] densify failed:", repr(e), flush=True)
+                    self.warning = (self.warning + " | " if self.warning else "") + f"Could not add the extra detail ({e})."
+                denses[i] = None
+            part = trimesh.load(src, force="mesh", process=False)
+            part.apply_transform(mats[i])
+            scene.add_geometry(part, node_name=f"person_{i + 1}", geom_name=f"person_{i + 1}")
+        scene.export(str(output_path), file_type="glb", include_normals=True)
         progress(94, "Exporting GLB")
 
 

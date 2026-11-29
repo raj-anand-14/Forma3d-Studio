@@ -112,16 +112,19 @@ def match_palette(view, normal_map, photo, lum=0.5):
     return Image.fromarray(out.clip(0, 255).astype(np.uint8), "HSV").convert("RGB")
 
 
-def align_photo(photo, normal_map, generated, position_map=None):
-    """Paste the photo onto the generated view, fitted to the mesh silhouette. Returns (image, overlap 0..1)."""
+def align_photo(photo, normal_map, generated, position_map=None, fit_alpha=None):
+    """Paste the photo onto the generated view, fitted to the mesh silhouette. Returns (image, overlap 0..1).
+    fit_alpha: the person's full outline (same size as photo) when the photo only shows part of them
+    (someone in front hides the rest): the fit uses the full outline, only visible pixels are pasted."""
     W, H = generated.size
     sil = _silhouette(normal_map, (W, H))
     src = decontaminate(photo.convert("RGBA"), band=max(2, round(max(photo.size) / 300)))
     alpha = np.asarray(src)[..., 3] > 127
+    fit = alpha if fit_alpha is None else np.asarray(fit_alpha, bool)
     if sil.sum() < 100 or alpha.sum() < 100:
         return generated.convert("RGB").resize((W, H)), 0.0
-    (x0, y0, x1, y1), iou = fit_photo(alpha, sil)
-    ix0, iy0, ix1, iy1 = _bbox(alpha)
+    (x0, y0, x1, y1), iou = fit_photo(fit, sil)
+    ix0, iy0, ix1, iy1 = _bbox(fit)
     x0, y0, x1, y1 = (int(round(v)) for v in (x0, y0, x1, y1))
     crop = src.crop((ix0, iy0, ix1, iy1)).resize((max(2, x1 - x0), max(2, y1 - y0)), Image.LANCZOS)
     canvas = Image.new("RGBA", (W, H), (0, 0, 0, 0))
@@ -185,8 +188,15 @@ def load_painter(subfolder=None):
             texture, trust = self.render.fast_bake_texture(textures, weights)
             return texture, trust > 1e-8
 
-        def __call__(self, mesh, image, back=None):
+        def __call__(self, mesh, image, back=None, photo=None):
+            """image: what the AI sees (for one person of a group: their completed cut-out);
+            photo: what gets pasted on the front (default: image; for a group: only their visible pixels)."""
             original = image if isinstance(image, Image.Image) else Image.open(image)
+            fit_alpha = None
+            if photo is not None:
+                photo = photo if isinstance(photo, Image.Image) else Image.open(photo)
+                if original.mode == "RGBA" and photo.size == original.size:
+                    fit_alpha = np.asarray(original)[..., 3] > 127
             prompt = self.models["delight_model"](self.recenter_image(original))
             mesh = mesh_uv_wrap(mesh)
             self.render.load_mesh(mesh)
@@ -201,7 +211,7 @@ def load_painter(subfolder=None):
             size = (self.config.render_size, self.config.render_size)
             photos = {}
             if original.mode == "RGBA":
-                photos[(0, 0)] = (original, self.front_weight)
+                photos[(0, 0)] = ((photo if photo is not None else original).convert("RGBA"), self.front_weight)
             if back is not None:
                 b = back if isinstance(back, Image.Image) else Image.open(back)
                 if b.mode == "RGBA":
@@ -210,7 +220,8 @@ def load_painter(subfolder=None):
             for i in range(len(views)):
                 key = (elevs[i], azims[i])
                 if key in photos and key not in [(elevs[j], azims[j]) for j in idx]:
-                    views[i], iou = align_photo(photos[key][0], normal_maps[i], views[i].resize(size), position_maps[i])
+                    views[i], iou = align_photo(photos[key][0], normal_maps[i], views[i].resize(size), position_maps[i],
+                                                fit_alpha=fit_alpha if key == (0, 0) else None)
                     weights[i] = max(weights[i], 0.5) * photos[key][1]
                     idx.append(i)
                     print(f"[paint] {'front' if key == (0, 0) else 'back'} photo applied (fit {iou:.0%})", flush=True)
