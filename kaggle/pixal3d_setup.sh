@@ -43,25 +43,30 @@ step "sources"
 [ -d Pixal3D ] || git clone -q --depth 1 https://github.com/TencentARC/Pixal3D.git || fail clone-pixal3d
 [ -d TRELLIS.2 ] || git clone -q --depth 1 --recursive https://github.com/microsoft/TRELLIS.2.git || fail clone-trellis2
 
-build() {  # build <import name> <pip args...>
+build() {  # build <module to import as the check> <pip args...>; OPTIONAL=1 only warns on failure
   local mod=$1; shift
+  local log="ext/${mod%%.*}.log"
   if python -c "import $mod" 2>/dev/null; then echo "OK   $mod (already installed)"; return; fi
   step "build $mod"
-  if pip install --no-build-isolation "$@" > "ext/$mod.log" 2>&1 && python -c "import $mod" 2>>"ext/$mod.log"; then
+  if pip install -v --no-build-isolation "$@" > "$log" 2>&1 && python -c "import $mod" 2>>"$log"; then
     echo "OK   $mod"
   else
-    tail -25 "ext/$mod.log"; fail "$mod"
+    grep -iE "error|fatal" "$log" | grep -v "^ *warning" | tail -15; tail -8 "$log"
+    if [ "${OPTIONAL:-0}" = 1 ]; then echo "SKIP $mod (optional)"; else fail "$mod"; fi
   fi
 }
 [ -d ext/nvdiffrast ] || git clone -q -b v0.4.0 https://github.com/NVlabs/nvdiffrast.git ext/nvdiffrast
 build nvdiffrast ext/nvdiffrast
 [ -d ext/nvdiffrec ] || git clone -q -b renderutils https://github.com/JeffreyXiang/nvdiffrec.git ext/nvdiffrec
-build nvdiffrec_render ext/nvdiffrec
+# only used for environment-lit preview renders, not for making the model
+OPTIONAL=1 build nvdiffrec_render ext/nvdiffrec
 [ -d ext/CuMesh ] || git clone -q --recursive https://github.com/JeffreyXiang/CuMesh.git ext/CuMesh
 build cumesh ext/CuMesh
 [ -d ext/FlexGEMM ] || git clone -q --recursive https://github.com/JeffreyXiang/FlexGEMM.git ext/FlexGEMM
-build flex_gemm ext/FlexGEMM
-build o_voxel TRELLIS.2/o-voxel
+# Kaggle's system Python ships an unrelated older "flex_gemm"; check for the part o-voxel needs and
+# install the real one into the venv (which comes first on the path)
+build flex_gemm.ops.grid_sample --force-reinstall --no-deps ext/FlexGEMM
+build o_voxel --no-deps TRELLIS.2/o-voxel
 
 # NATTEN is only needed by the optional NAF feature upsampler; Pixal3D runs without it (slightly softer).
 step "natten (optional)"
