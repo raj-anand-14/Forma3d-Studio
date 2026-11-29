@@ -182,4 +182,14 @@ def load_painter(subfolder=None):
 
     sub = subfolder or os.environ.get("FORMA3D_PAINT_SUBFOLDER", "hunyuan3d-paint-v2-0-turbo")
     with torch.inference_mode():
-        return Forma3DPaint.from_pretrained("tencent/Hunyuan3D-2", subfolder=sub)
+        pipe = Forma3DPaint.from_pretrained("tencent/Hunyuan3D-2", subfolder=sub)
+    size = int(os.environ.get("FORMA3D_TEX_SIZE", "0") or 0)
+    if size and size != pipe.config.texture_size:  # sharper texture for the 2M / 3M models
+        try:
+            from hy3dgen.texgen.differentiable_renderer.mesh_render import MeshRender
+            pipe.config.texture_size = size
+            pipe.render = MeshRender(default_resolution=pipe.config.render_size, texture_size=size)
+            print(f"[paint] texture {size}x{size}", flush=True)
+        except Exception as e:
+            print("[paint] keeping default texture size:", e, flush=True)
+    return pipe

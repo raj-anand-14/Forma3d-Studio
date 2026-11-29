@@ -245,7 +245,7 @@ class HunyuanEngine:
             print("[forma3d] shape model ready", flush=True)
         self._to(self.shape, "cuda")
 
-    def _paint(self, image, output_path, work_dir, progress, back=None):
+    def _paint(self, image, output_path, work_dir, progress, back=None, tex_size=None):
         """Texture in a child process; on failure keep the shape and explain why."""
         import shutil
         import subprocess
@@ -258,6 +258,8 @@ class HunyuanEngine:
         textured = work_dir / "textured.glb"
         env = dict(os.environ)
         paint_gpu = os.environ.get("FORMA3D_PAINT_GPU")  # e.g. "1" on Kaggle's 2 x T4: painting gets its own GPU
+        if tex_size:
+            env["FORMA3D_TEX_SIZE"] = str(tex_size)
         if paint_gpu:
             env["CUDA_VISIBLE_DEVICES"] = paint_gpu
         else:  # one GPU: give the painter all the memory (the shape model reloads from disk next time)
@@ -323,17 +325,29 @@ class HunyuanEngine:
         progress(15, "Removing background")
         if image.mode != "RGBA" or np.asarray(image.convert("RGBA"))[..., 3].min() > 250:
             image = self.rembg(image.convert("RGB"))
+        faces = int(faces)
+        huge = faces > 600_000  # Max 2M / Extreme 3M: paint a quarter, then subdivide + snap (densify.py)
         progress(25, "Generating shape (Hunyuan3D-2)")
-        with torch.inference_mode():
-            octree = 512 if int(faces) >= 200_000 else 380  # finer surface for High / Ultra detail
-            mesh = self.shape(image=image, num_inference_steps=5 if self.turbo else 30, octree_resolution=octree,
-                              guidance_scale=5.0, num_chunks=20000, mc_algo="mc",
-                              generator=torch.Generator("cuda").manual_seed(int(seed)))[0]
-        print("[forma3d] shape generated", flush=True)
+        octree = int(os.environ.get("FORMA3D_OCTREE_HUGE", "640")) if huge else 512 if faces >= 200_000 else 380
+        while True:
+            try:
+                with torch.inference_mode():
+                    mesh = self.shape(image=image, num_inference_steps=5 if self.turbo else 30, octree_resolution=octree,
+                                      guidance_scale=5.0, num_chunks=20000, mc_algo="mc",
+                                      generator=torch.Generator("cuda").manual_seed(int(seed)))[0]
+                break
+            except torch.cuda.OutOfMemoryError:
+                if octree <= 512:
+                    raise
+                print(f"[forma3d] octree {octree} ran out of GPU memory, retrying at 512", flush=True)
+                self._free()
+                octree = 512
+        print(f"[forma3d] shape generated (octree {octree}, {len(mesh.faces):,} raw faces)", flush=True)
         progress(55, "Cleaning mesh")
         mesh = FloaterRemover()(mesh)
         mesh = DegenerateFaceRemover()(mesh)
-        mesh = FaceReducer()(mesh, max_facenum=int(faces))
+        dense = mesh if huge else None
+        mesh = FaceReducer()(mesh, max_facenum=(faces + 3) // 4 if huge else faces)
         mesh.export(str(output_path))  # keep the shape even if texturing fails below
         if texture:
             back = None
@@ -344,7 +358,17 @@ class HunyuanEngine:
                         from hy3dgen.rembg import BackgroundRemover
                         self.rembg = BackgroundRemover()
                     back = self.rembg(back.convert("RGB"))
-            self._paint(image, output_path, Path(work_dir), progress, back)
+            self._paint(image, output_path, Path(work_dir), progress, back,
+                        tex_size=os.environ.get("FORMA3D_TEX_SIZE_HUGE", "4096") if huge else None)
+        if huge:
+            progress(90, f"Adding detail: {faces / 1e6:.0f}M faces from the full-resolution surface")
+            from densify import densify
+            try:
+                densify(str(output_path), dense, str(output_path), faces)
+            except Exception as e:  # keep the painted 500k-750k model rather than failing the job
+                print("[forma3d] densify failed:", repr(e), flush=True)
+                self.warning = (self.warning + " | " if self.warning else "") + f"Could not add the extra detail ({e}); this is the {faces // 4:,}-face model."
+            dense = None
         progress(94, "Exporting GLB")
 
 
