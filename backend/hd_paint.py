@@ -56,11 +56,29 @@ def fit_photo(alpha, sil, res=192):
     return best[1], best[0]
 
 
+def decontaminate(rgba, band=3):
+    """Replace the colour of edge pixels (soft alpha or within `band` px of the edge) by the colour of
+    the nearest solid interior pixel, so leftover background halo (often pink/red after a cut-out)
+    can't be baked onto the model, without shrinking thin details like fingers."""
+    arr = np.asarray(rgba.convert("RGBA")).copy()
+    a = arr[..., 3]
+    solid = a > 250
+    if solid.sum() < 100:
+        return rgba
+    core = ndimage.binary_erosion(solid, iterations=band)
+    if core.sum() < 100:
+        core = solid
+    _, (iy, ix) = ndimage.distance_transform_edt(~core, return_indices=True)
+    edge = (a > 0) & ~core
+    arr[..., :3][edge] = arr[iy[edge], ix[edge], :3]
+    return Image.fromarray(arr)
+
+
 def align_photo(photo, normal_map, generated):
     """Paste the photo onto the generated view, fitted to the mesh silhouette. Returns (image, overlap 0..1)."""
     W, H = generated.size
     sil = _silhouette(normal_map, (W, H))
-    src = photo.convert("RGBA")
+    src = decontaminate(photo.convert("RGBA"), band=max(2, round(max(photo.size) / 300)))
     alpha = np.asarray(src)[..., 3] > 127
     if sil.sum() < 100 or alpha.sum() < 100:
         return generated.convert("RGB").resize((W, H)), 0.0
@@ -72,9 +90,9 @@ def align_photo(photo, normal_map, generated):
     canvas.paste(crop, (x0, y0))
     ca = np.asarray(canvas)
     keep = (ca[..., 3] > 200) & sil
-    # trim the edge: leftover background colour lives there, and photo and mesh disagree most there
-    keep = ndimage.binary_erosion(keep, iterations=max(3, W // 180))
-    alpha_f = ndimage.gaussian_filter(keep.astype(np.float32), sigma=max(1.5, W / 700))[..., None]
+    # edge colours were already cleaned (decontaminate), so only a light trim where photo and mesh disagree
+    keep = ndimage.binary_erosion(keep, iterations=max(2, W // 512))
+    alpha_f = ndimage.gaussian_filter(keep.astype(np.float32), sigma=max(1.0, W / 1400))[..., None]
     gen = np.asarray(generated.convert("RGB").resize((W, H)), dtype=np.float32)
     out = gen * (1 - alpha_f) + ca[..., :3].astype(np.float32) * alpha_f
     return Image.fromarray(out.clip(0, 255).astype(np.uint8)), float(iou)
