@@ -519,9 +519,9 @@ class HunyuanEngine:
         gpu = os.environ.get("FORMA3D_PAINT_GPU")
         if gpu:  # Kaggle 2 x T4: Pixal3D runs on the second GPU
             env["CUDA_VISIBLE_DEVICES"] = gpu
-        else:  # one GPU: make room
-            self.shape = self.rembg = None
-            self._free()
+        # Pixal3D needs ~20 GB of RAM: drop Hunyuan's models (they reload on the next Hunyuan job)
+        self.shape = self.rembg = None
+        self._free()
         worker = Path(__file__).with_name("pixal_worker.py")
         proc = subprocess.Popen([os.path.join(px, "env", "bin", "python"), "-u", str(worker), str(work_dir / "pixal_jobs.json")],
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env)
@@ -538,8 +538,13 @@ class HunyuanEngine:
                 if line.startswith(key):
                     pct = 25 + int(65 * (k - 1 + list(stages).index(key) / len(stages)) / n)
                     progress(pct, f"Pixal3D: {what}" + (f" (person {k} of {n})" if n > 1 else ""))
-        if proc.wait() != 0:
-            why = next((l for l in reversed(tail) if l and not l.startswith("[")), "unknown error")
+        code = proc.wait()
+        if code != 0:
+            if code < 0 or code == 137:
+                raise RuntimeError("Pixal3D was stopped by the system (out of memory, signal "
+                                   f"{-code if code < 0 else 9}). Try again; if it repeats, restart the Kaggle server.")
+            errs = [l for l in tail if ("Error" in l or "error:" in l) and "%|" not in l]
+            why = errs[-1] if errs else next((l for l in reversed(tail) if l and "%|" not in l and not l.startswith("[")), "unknown error")
             raise RuntimeError("Pixal3D failed: " + why[:300])
 
     def _generate_pixal(self, image, *, faces, seed, max_objects, hints, work_dir, output_path, progress):

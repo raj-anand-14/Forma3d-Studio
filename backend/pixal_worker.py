@@ -217,6 +217,16 @@ def main(jobs_path):
     model_path = PX3D.MODEL_PATH
     if not native_bf16 and os.environ.get("PX_FLOW_DTYPE", "float32") == "float16":
         model_path = fp16_model_dir()
+    # The four stages each load the same frozen DINOv3 (and NAF): share one copy (~4 GB less RAM)
+    real_build, shared = PX3D.build_image_cond_model, {}
+
+    def build_image_cond_model(config):
+        m = real_build(config)
+        first = shared.setdefault(config.get("model_name"), m)
+        if first is not m:
+            m.model = first.model
+        return m
+    PX3D.build_image_cond_model = build_image_cond_model
     real_init, cache = PX3D.init_pipeline, {}
 
     def init_pipeline(model_path=PX3D.MODEL_PATH, device="cuda", low_vram=False):
@@ -250,6 +260,18 @@ def main(jobs_path):
         PX3D.run_inference(image_path=job["image"], output_path=job["out"], seed=int(job.get("seed", 42)),
                            model_path=model_path, low_vram=True, resolution=int(job.get("resolution", 1024)))
         torch.cuda.empty_cache()
+        try:  # colour check: how saturated the photo and the baked texture are (99th percentile, 0-255)
+            import numpy as np
+            import trimesh
+            from PIL import Image
+            im = np.asarray(Image.open(job["image"]).convert("RGBA")).reshape(-1, 4).astype(float)
+            im = im[im[:, 3] > 128, :3]
+            g = list(trimesh.load(job["out"]).geometry.values())[0]
+            tx = np.asarray(g.visual.material.baseColorTexture.convert("RGB")).reshape(-1, 3).astype(float)
+            sat = lambda a: float(np.percentile(a.max(1) - a.min(1), 99)) if len(a) else -1
+            print(f"[pixal3d] colour: photo {sat(im):.0f}, texture {sat(tx):.0f}", flush=True)
+        except Exception as e:
+            print("[pixal3d] colour check skipped:", repr(e), flush=True)
         print(f"[pixal3d] done {k + 1}/{len(jobs)} in {time.time() - t0:.0f}s, peak GPU "
               f"{torch.cuda.max_memory_allocated() / 2**30:.1f} GB", flush=True)
 
