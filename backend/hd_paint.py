@@ -1,11 +1,12 @@
-"""Forma3D's sharper Hunyuan3D-Paint.
+"""Forma3D's sharper Hunyuan3D-Paint: make the textured model look like the user's photo.
 
-Two changes to Tencent's texture pipeline, both aimed at "looks like my photo":
-  1. Photo front: the AI-drawn front view is replaced by the user's own photo, scaled onto the
-     model's front silhouette, and given extra weight when baking. The front of the model then
-     carries the real image at full resolution instead of a 512 px re-drawing.
-  2. Optional upscaling (FORMA3D_SUPERRES=1): the other AI views are upscaled x4 with the
-     Stable Diffusion x4 upscaler that Hunyuan ships but leaves switched off.
+Changes to Tencent's texture pipeline:
+  1. Photo views: the AI-drawn front view is replaced by the user's own photo (and the back view by a
+     back photo, when one is given). Each photo is fitted onto the model's silhouette by a small
+     scale/shift search that maximises overlap, its edge is trimmed to drop leftover background, and
+     it is only baked onto surfaces that face the camera (no streaks on the sides).
+  2. Upscaling (FORMA3D_SUPERRES=esrgan): the remaining AI views are upscaled x4 with Real-ESRGAN
+     instead of being stretched from their small size, so sides and back are sharper.
 """
 import os
 
@@ -19,32 +20,69 @@ def _bbox(mask):
     return xs.min(), ys.min(), xs.max() + 1, ys.max() + 1
 
 
-def align_front(original, normal_map, generated):
-    """Paste the user's photo onto the generated front view, fitted to the mesh silhouette.
+def _silhouette(normal_map, size):
+    nm = np.asarray(normal_map.convert("RGB").resize(size, Image.NEAREST))
+    return ~np.all(nm >= 250, axis=-1)
 
-    original: RGBA photo with the background removed. normal_map: front normal render
-    (white background). generated: the AI's front view. Returns (image, coverage 0..1).
-    """
-    W, H = generated.size
-    nm = np.asarray(normal_map.convert("RGB").resize((W, H), Image.NEAREST))
-    sil = ~np.all(nm >= 250, axis=-1)
-    src = original.convert("RGBA")
-    a = np.asarray(src)[..., 3] > 127
-    if sil.sum() < 100 or a.sum() < 100:
-        return generated.convert("RGB").resize((W, H)), 0.0
+
+def fit_photo(alpha, sil, res=192):
+    """Find the box (x0, y0, x1, y1) in silhouette pixels where the photo's subject overlaps best."""
+    H, W = sil.shape
+    k = res / max(H, W)
+    s_small = np.asarray(Image.fromarray(sil.astype(np.uint8) * 255).resize((max(1, int(W * k)), max(1, int(H * k))))) > 127
     sx0, sy0, sx1, sy1 = _bbox(sil)
-    ix0, iy0, ix1, iy1 = _bbox(a)
-    crop = src.crop((ix0, iy0, ix1, iy1)).resize((sx1 - sx0, sy1 - sy0), Image.LANCZOS)
+    ix0, iy0, ix1, iy1 = _bbox(alpha)
+    crop = Image.fromarray(alpha[iy0:iy1, ix0:ix1].astype(np.uint8) * 255)
+    bw, bh = (sx1 - sx0) * k, (sy1 - sy0) * k
+    best = (-1.0, (sx0, sy0, sx1, sy1))
+    for sw in np.linspace(0.9, 1.1, 9):
+        for sh in np.linspace(0.9, 1.1, 9):
+            w, h = max(2, int(round(bw * sw))), max(2, int(round(bh * sh)))
+            m = np.asarray(crop.resize((w, h))) > 127
+            cx, cy = (sx0 + sx1) / 2 * k, (sy0 + sy1) / 2 * k
+            for dx in np.linspace(-0.06, 0.06, 7) * bw:
+                for dy in np.linspace(-0.06, 0.06, 7) * bh:
+                    x0, y0 = int(round(cx - w / 2 + dx)), int(round(cy - h / 2 + dy))
+                    canvas = np.zeros_like(s_small)
+                    ax0, ay0 = max(0, x0), max(0, y0)
+                    ax1, ay1 = min(canvas.shape[1], x0 + w), min(canvas.shape[0], y0 + h)
+                    if ax1 <= ax0 or ay1 <= ay0:
+                        continue
+                    canvas[ay0:ay1, ax0:ax1] = m[ay0 - y0:ay1 - y0, ax0 - x0:ax1 - x0]
+                    inter = np.logical_and(canvas, s_small).sum()
+                    iou = inter / max(1, np.logical_or(canvas, s_small).sum())
+                    if iou > best[0]:
+                        best = (iou, (x0 / k, y0 / k, (x0 + w) / k, (y0 + h) / k))
+    return best[1], best[0]
+
+
+def align_photo(photo, normal_map, generated):
+    """Paste the photo onto the generated view, fitted to the mesh silhouette. Returns (image, overlap 0..1)."""
+    W, H = generated.size
+    sil = _silhouette(normal_map, (W, H))
+    src = photo.convert("RGBA")
+    alpha = np.asarray(src)[..., 3] > 127
+    if sil.sum() < 100 or alpha.sum() < 100:
+        return generated.convert("RGB").resize((W, H)), 0.0
+    (x0, y0, x1, y1), iou = fit_photo(alpha, sil)
+    ix0, iy0, ix1, iy1 = _bbox(alpha)
+    x0, y0, x1, y1 = (int(round(v)) for v in (x0, y0, x1, y1))
+    crop = src.crop((ix0, iy0, ix1, iy1)).resize((max(2, x1 - x0), max(2, y1 - y0)), Image.LANCZOS)
     canvas = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    canvas.paste(crop, (sx0, sy0))
+    canvas.paste(crop, (x0, y0))
     ca = np.asarray(canvas)
-    keep = (ca[..., 3] > 127) & sil
-    # stay away from the outline, where photo and mesh disagree most
-    keep = ndimage.binary_erosion(keep, iterations=max(2, W // 300))
-    alpha = ndimage.gaussian_filter(keep.astype(np.float32), sigma=max(1.0, W / 1024))[..., None]
+    keep = (ca[..., 3] > 200) & sil
+    # trim the edge: leftover background colour lives there, and photo and mesh disagree most there
+    keep = ndimage.binary_erosion(keep, iterations=max(3, W // 180))
+    alpha_f = ndimage.gaussian_filter(keep.astype(np.float32), sigma=max(1.5, W / 700))[..., None]
     gen = np.asarray(generated.convert("RGB").resize((W, H)), dtype=np.float32)
-    out = gen * (1 - alpha) + ca[..., :3].astype(np.float32) * alpha
-    return Image.fromarray(out.clip(0, 255).astype(np.uint8)), float(keep.sum() / max(1, sil.sum()))
+    out = gen * (1 - alpha_f) + ca[..., :3].astype(np.float32) * alpha_f
+    return Image.fromarray(out.clip(0, 255).astype(np.uint8)), float(iou)
+
+
+# kept for older callers
+def align_front(original, normal_map, generated):
+    return align_photo(original, normal_map, generated)
 
 
 def load_painter(subfolder=None):
@@ -54,23 +92,40 @@ def load_painter(subfolder=None):
 
     class Forma3DPaint(Hunyuan3DPaintPipeline):
         front_weight = float(os.environ.get("FORMA3D_FRONT_WEIGHT", "2.0"))
-        superres = os.environ.get("FORMA3D_SUPERRES") == "1"
+        photo_min_cos = float(os.environ.get("FORMA3D_PHOTO_MIN_COS", "0.45"))
+        superres = os.environ.get("FORMA3D_SUPERRES", "")
         upscaler = None
+        photo_idx = ()
 
         def _upscale(self, img):
-            if not self.superres:
+            if self.superres != "esrgan" or max(img.size) > 768:
                 return img
             try:
                 if self.upscaler is None:
-                    from hy3dgen.texgen.utils.imagesuper_utils import Image_Super_Net
-                    self.upscaler = Image_Super_Net(self.config)
-                return self.upscaler(img.convert("RGB").resize((512, 512)))
-            except Exception as e:  # out of memory etc.: keep going without it
+                    from esrgan import Upscaler
+                    self.upscaler = Upscaler(os.environ.get("FORMA3D_ESRGAN", "RealESRGAN_x4plus.pth"))
+                    print("[paint] Real-ESRGAN upscaler ready", flush=True)
+                return self.upscaler(img)
+            except Exception as e:  # missing weights, out of memory...: continue without it
                 print("[paint] upscaling off:", e, flush=True)
-                self.superres = False
+                self.superres = ""
                 return img
 
-        def __call__(self, mesh, image):
+        def bake_from_multiview(self, views, camera_elevs, camera_azims, view_weights, method="fast"):
+            textures, weights = [], []
+            for k, (view, elev, azim, w) in enumerate(zip(views, camera_elevs, camera_azims, view_weights)):
+                tex, cos, _ = self.render.back_project(view, elev, azim)
+                cos = cos.clamp(min=0)
+                if k in self.photo_idx:  # photos only on surfaces that face the camera
+                    cos = torch.where(cos > self.photo_min_cos, cos, torch.zeros_like(cos)) ** 6
+                else:
+                    cos = cos ** self.config.bake_exp
+                textures.append(tex)
+                weights.append(w * cos)
+            texture, trust = self.render.fast_bake_texture(textures, weights)
+            return texture, trust > 1e-8
+
+        def __call__(self, mesh, image, back=None):
             original = image if isinstance(image, Image.Image) else Image.open(image)
             prompt = self.models["delight_model"](self.recenter_image(original))
             mesh = mesh_uv_wrap(mesh)
@@ -84,14 +139,24 @@ def load_painter(subfolder=None):
             print("[paint] drawing 6 views", flush=True)
             views = self.models["multiview_model"]([prompt], normal_maps + position_maps, camera_info)
             size = (self.config.render_size, self.config.render_size)
+            photos = {}
+            if original.mode == "RGBA":
+                photos[(0, 0)] = (original, self.front_weight)
+            if back is not None:
+                b = back if isinstance(back, Image.Image) else Image.open(back)
+                if b.mode == "RGBA":
+                    photos[(0, 180)] = (b, 1.0)
+            idx = []
             for i in range(len(views)):
-                views[i] = self._upscale(views[i]).resize(size)
-            front = [i for i, (e, a) in enumerate(zip(elevs, azims)) if e == 0 and a == 0]
-            if front and original.mode == "RGBA":
-                i = front[0]
-                views[i], cover = align_front(original, normal_maps[i], views[i])
-                weights[i] *= self.front_weight
-                print(f"[paint] photo front applied ({cover:.0%} of the front silhouette)", flush=True)
+                key = (elevs[i], azims[i])
+                if key in photos and key not in [(elevs[j], azims[j]) for j in idx]:
+                    views[i], iou = align_photo(photos[key][0], normal_maps[i], views[i].resize(size))
+                    weights[i] = max(weights[i], 0.5) * photos[key][1]
+                    idx.append(i)
+                    print(f"[paint] {'front' if key == (0, 0) else 'back'} photo applied (fit {iou:.0%})", flush=True)
+                else:
+                    views[i] = self._upscale(views[i]).resize(size, Image.LANCZOS)
+            self.photo_idx = tuple(idx)
             texture, mask = self.bake_from_multiview(views, elevs, azims, weights, method=self.config.merge_method)
             texture = self.texture_inpaint(texture, (mask.squeeze(-1).cpu().numpy() * 255).astype(np.uint8))
             self.render.set_texture(texture)

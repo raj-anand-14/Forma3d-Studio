@@ -111,7 +111,7 @@ def export_scene(meshes: list[trimesh.Trimesh], output_path: Path):
 class MockEngine:
     name = "mock"
 
-    def generate(self, *, image_path, mode, faces, texture, seed, max_objects, mask_path, work_dir, output_path, progress):
+    def generate(self, *, image_path, back_path=None, mode, faces, texture, seed, max_objects, mask_path, work_dir, output_path, progress):
         img = Image.open(image_path)
         progress(15, "Removing background")
         import time
@@ -202,7 +202,7 @@ class TripoEngine:
         scene = trimesh.load(glbs[-1], force="scene")
         return [g for g in scene.dump()]  # one mesh per object, placed in the scene
 
-    def generate(self, *, image_path, mode, faces, texture, seed, max_objects, mask_path, work_dir, output_path, progress):
+    def generate(self, *, image_path, back_path=None, mode, faces, texture, seed, max_objects, mask_path, work_dir, output_path, progress):
         if mode == "individual":
             meshes = self._individual(image_path, faces, texture, seed, progress)
         else:
@@ -245,12 +245,16 @@ class HunyuanEngine:
             print("[forma3d] shape model ready", flush=True)
         self._to(self.shape, "cuda")
 
-    def _paint(self, image, output_path, work_dir, progress):
+    def _paint(self, image, output_path, work_dir, progress, back=None):
         """Texture in a child process; on failure keep the shape and explain why."""
         import shutil
         import subprocess
         subject = work_dir / "subject.png"
         image.save(subject)
+        extra = []
+        if back is not None:
+            back.save(work_dir / "back_subject.png")
+            extra = [str(work_dir / "back_subject.png")]
         textured = work_dir / "textured.glb"
         env = dict(os.environ)
         paint_gpu = os.environ.get("FORMA3D_PAINT_GPU")  # e.g. "1" on Kaggle's 2 x T4: painting gets its own GPU
@@ -261,7 +265,7 @@ class HunyuanEngine:
             self._free()
         progress(62, "Painting texture (Hunyuan3D-Paint, separate process)")
         worker = Path(__file__).with_name("paint_worker.py")
-        proc = subprocess.Popen([sys.executable, "-u", str(worker), str(output_path), str(subject), str(textured)],
+        proc = subprocess.Popen([sys.executable, "-u", str(worker), str(output_path), str(subject), str(textured)] + extra,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env)
         tail = []
         for line in proc.stdout:
@@ -309,7 +313,7 @@ class HunyuanEngine:
         except Exception:
             pass
 
-    def generate(self, *, image_path, mode, faces, texture, seed, max_objects, mask_path, work_dir, output_path, progress):
+    def generate(self, *, image_path, back_path=None, mode, faces, texture, seed, max_objects, mask_path, work_dir, output_path, progress):
         import torch
         from hy3dgen.shapegen import DegenerateFaceRemover, FaceReducer, FloaterRemover
 
@@ -332,7 +336,15 @@ class HunyuanEngine:
         mesh = FaceReducer()(mesh, max_facenum=int(faces))
         mesh.export(str(output_path))  # keep the shape even if texturing fails below
         if texture:
-            self._paint(image, output_path, Path(work_dir), progress)
+            back = None
+            if back_path:
+                back = Image.open(back_path)
+                if back.mode != "RGBA" or np.asarray(back.convert("RGBA"))[..., 3].min() > 250:
+                    if self.rembg is None:
+                        from hy3dgen.rembg import BackgroundRemover
+                        self.rembg = BackgroundRemover()
+                    back = self.rembg(back.convert("RGB"))
+            self._paint(image, output_path, Path(work_dir), progress, back)
         progress(94, "Exporting GLB")
 
 

@@ -94,6 +94,7 @@ async def generate(
     seed: int = Form(42),
     max_objects: int = Form(6),
     mask: UploadFile | None = File(None),
+    back: UploadFile | None = File(None),
 ):
     if mode not in ("individual", "group"):
         raise HTTPException(400, "mode must be 'individual' or 'group'")
@@ -112,7 +113,11 @@ async def generate(
         mask_path = job_dir / "mask.png"
         mask_path.write_bytes(await _read_limited(mask))
 
-    params = dict(image_path=img_path, mode=mode, faces=QUALITY_FACES[quality], texture=texture,
+    back_path = None
+    if back is not None and back.filename:
+        back_path = job_dir / "back.png"
+        back_path.write_bytes(await _read_limited(back))
+    params = dict(image_path=img_path, back_path=back_path, mode=mode, faces=QUALITY_FACES[quality], texture=texture,
                   seed=seed, max_objects=max(2, min(12, max_objects)), mask_path=mask_path, work_dir=job_dir)
     with lock:
         jobs[job_id] = {"status": "queued", "progress": 0, "stage": "Queued", "result_url": None, "error": None, "warning": None}

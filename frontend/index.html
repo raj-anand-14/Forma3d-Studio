@@ -975,6 +975,7 @@ async function generateApi(o){
   fd.append('image', S.file); fd.append('mode', o.mode === 'group' ? 'group' : 'individual'); fd.append('quality', o.quality);
   fd.append('texture', o.texture); fd.append('seed', o.seed); fd.append('max_objects', o.maxObjects);
   const mask = $('maskFile').files[0]; if (o.mode === 'group' && mask) fd.append('mask', mask);
+  if (o.mode === 'multi' && S.mv.back) fd.append('back', S.mv.back.file);
   setProgress(2, 'Uploading to your GPU');
   const r = await fetchRetry(API + '/api/generate', {method:'POST', body:fd}, 'Uploading', 3);
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
@@ -1555,6 +1556,14 @@ async function dbDo(mode, fn){
   catch(e){ return null; }
 }
 const ENGINE_BADGE = {cloud:'Cloud HD', local:'Quick Mesh', basic:'Basic', server:'Server', upload:'Upload', edit:'Edited'};
+async function texturesReady(obj){ // GLB textures decode after the model appears; wait so thumbnails aren't black
+  const imgs = [];
+  obj && obj.traverse(o => { const ms = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : [];
+    ms.concat(o.userData && o.userData.orig ? [].concat(o.userData.orig) : []).forEach(m => m && m.map && m.map.image && imgs.push(m.map.image)); });
+  const t0 = performance.now();
+  while (imgs.some(i => (i.complete === false) || (i.width === 0)) && performance.now() - t0 < 4000) await sleep(100);
+  await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+}
 function makeThumb(){
   render();
   const src = canvas, w = src.width, h = src.height, s = Math.min(w, h) * 0.8;
@@ -1573,13 +1582,14 @@ function exportGlb(obj){
 }
 async function saveAsset(meta, obj, blob){
   const rec = Object.assign({id: 'a' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), created: Date.now()}, meta);
+  await texturesReady(obj);
   rec.thumb = makeThumb();
   rec.glb = blob || await exportGlb(obj);
   rec.kind = rec.kind || 'glb';
   const item = Object.assign({}, rec, {obj});
   S.items.unshift(item); S.current = item;
   dbDo('readwrite', st => st.put(rec));
-  renderAssets(); updateProp();
+  renderAssets(); updateProp(); refreshThumb(item);
   return item;
 }
 function renderAssets(){
@@ -1603,7 +1613,19 @@ function renderAssets(){
 async function openAsset(it){
   if (S.busy) return;
   if (!it.obj){ it.obj = await parseModel(it.glb, it.kind); }
-  S.current = it; showModel(it.obj); renderAssets(); updateProp();
+  S.current = it; showModel(it.obj); renderAssets(); updateProp(); refreshThumb(it);
+}
+/* Re-take the thumbnail from the live view once the model has been on screen for a
+   while (textures uploaded, shaders compiled), so saved tiles are never black. */
+function refreshThumb(it, delay){
+  setTimeout(async () => {
+    if (S.current !== it || !it.obj || S.busy) return;
+    if (V.building) return refreshThumb(it, 800);
+    await texturesReady(it.obj);
+    it.thumb = makeThumb();
+    const rec = Object.assign({}, it); delete rec.obj;
+    dbDo('readwrite', st => st.put(rec)); renderAssets();
+  }, delay || 1800);
 }
 function waitTile(on, label){
   if (on){ S.waitTile = document.createElement('div'); S.waitTile.className = 'tile wait'; S.waitTile.innerHTML = '<div><div class="dots"><i></i><i></i><i></i></div><span></span><small>0s</small></div>'; S.waitTile.querySelector('span').textContent = label || 'Generating…'; S.waitT0 = performance.now(); }
