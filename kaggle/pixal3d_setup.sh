@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+# Forma3D: install Pixal3D (pixel-aligned image-to-3D, SIGGRAPH 2026, TRELLIS.2 backbone) on a free
+# Kaggle / Colab T4 GPU, in its own virtual environment so the Hunyuan3D server keeps its packages.
+#
+#   bash kaggle/pixal3d_setup.sh            # ~20-40 min the first time (compiles CUDA extensions)
+#   tail -f /kaggle/working/px/setup.log    # progress
+#
+# The last line of the log is "PIXAL3D READY" or "PIXAL3D NOT READY: <what failed>".
+set -u
+PX=${PX_DIR:-/kaggle/working/px}
+mkdir -p "$PX/ext" && cd "$PX" || exit 1
+exec > >(tee -a "$PX/setup.log") 2>&1
+step() { echo; echo "=== $(date +%T) $*"; }
+FAILED=""
+fail() { echo "FAIL $1"; FAILED="$FAILED $1"; }
+
+# T4 = compute capability 7.5. Build only for the GPU we have (much faster).
+export TORCH_CUDA_ARCH_LIST="${TORCH_CUDA_ARCH_LIST:-$(python -c 'import torch;c=torch.cuda.get_device_capability(0);print(f"{c[0]}.{c[1]}")' 2>/dev/null || echo 7.5)}"
+export MAX_JOBS=${MAX_JOBS:-4}
+echo "CUDA arch $TORCH_CUDA_ARCH_LIST, $MAX_JOBS build jobs"
+
+step "virtual environment (shares the system PyTorch)"
+[ -x env/bin/python ] || python -m venv --system-site-packages env
+. env/bin/activate
+python -c "import torch;print('torch',torch.__version__,'cuda',torch.version.cuda)"
+
+step "python packages"
+pip install -q imageio imageio-ffmpeg easydict ninja zstandard kornia timm plyfile lpips tqdm trimesh \
+    opencv-python-headless "transformers==4.57.3" "diffusers==0.37.1" "accelerate==1.13.0" || fail pip
+pip install -q "git+https://github.com/microsoft/MoGe.git" || fail moge
+pip install -q https://github.com/LDYang694/Storages/releases/download/20260430/utils3d-0.0.2-py3-none-any.whl || fail utils3d
+
+step "sources"
+[ -d Pixal3D ] || git clone -q --depth 1 https://github.com/TencentARC/Pixal3D.git || fail clone-pixal3d
+[ -d TRELLIS.2 ] || git clone -q --depth 1 --recursive https://github.com/microsoft/TRELLIS.2.git || fail clone-trellis2
+
+build() {  # build <import name> <pip args...>
+  local mod=$1; shift
+  if python -c "import $mod" 2>/dev/null; then echo "OK   $mod (already installed)"; return; fi
+  step "build $mod"
+  if pip install --no-build-isolation "$@" > "ext/$mod.log" 2>&1 && python -c "import $mod" 2>>"ext/$mod.log"; then
+    echo "OK   $mod"
+  else
+    tail -25 "ext/$mod.log"; fail "$mod"
+  fi
+}
+[ -d ext/nvdiffrast ] || git clone -q -b v0.4.0 https://github.com/NVlabs/nvdiffrast.git ext/nvdiffrast
+build nvdiffrast ext/nvdiffrast
+[ -d ext/nvdiffrec ] || git clone -q -b renderutils https://github.com/JeffreyXiang/nvdiffrec.git ext/nvdiffrec
+build nvdiffrec_render ext/nvdiffrec
+[ -d ext/CuMesh ] || git clone -q --recursive https://github.com/JeffreyXiang/CuMesh.git ext/CuMesh
+build cumesh ext/CuMesh
+[ -d ext/FlexGEMM ] || git clone -q --recursive https://github.com/JeffreyXiang/FlexGEMM.git ext/FlexGEMM
+build flex_gemm ext/FlexGEMM
+build o_voxel TRELLIS.2/o-voxel
+
+# NATTEN is only needed by the optional NAF feature upsampler; Pixal3D runs without it (slightly softer).
+step "natten (optional)"
+if python -c "import natten" 2>/dev/null; then echo "OK   natten (already installed)"
+elif NATTEN_CUDA_ARCH="$TORCH_CUDA_ARCH_LIST" NATTEN_N_WORKERS=$MAX_JOBS timeout 3000 \
+     pip install --no-build-isolation "natten==0.21.0" > ext/natten.log 2>&1 && python -c "import natten"; then
+  echo "OK   natten"
+else
+  tail -15 ext/natten.log; echo "SKIP natten: Pixal3D will run without the NAF upsampler"
+fi
+
+step "model weights (about 13 GB, downloaded once)"
+python - <<'EOF' || fail weights
+from huggingface_hub import snapshot_download
+for repo in ["TencentARC/Pixal3D", "camenduru/dinov3-vitl16-pretrain-lvd1689m", "Ruicheng/moge-2-vitl"]:
+    print("downloading", repo, flush=True)
+    snapshot_download(repo)
+print("weights ready")
+EOF
+
+step "import check"
+cd "$PX/Pixal3D" && ATTN_BACKEND=sdpa SPARSE_ATTN_BACKEND=sdpa python -c "
+import pixal3d, o_voxel, cumesh, flex_gemm, nvdiffrast.torch
+from pixal3d.pipelines import Pixal3DImageTo3DPipeline
+print('imports fine')" || fail imports
+cd "$PX"
+
+echo
+if [ -z "$FAILED" ]; then echo "PIXAL3D READY"; else echo "PIXAL3D NOT READY:$FAILED"; fi
