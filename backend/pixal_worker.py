@@ -105,10 +105,15 @@ def main(jobs_path):
             cache[key] = pipe
         return cache[key]
     PX3D.init_pipeline = init_pipeline
+    naf = os.environ.get("PX_NAF")
+    if naf is None:  # the NAF feature upsampler needs > 4 GB extra at 1024: off on 15 GB GPUs
+        naf = "1" if torch.cuda.get_device_properties(0).total_memory > 20 * 2**30 else "0"
     try:
         import natten  # noqa: F401  (needed by the NAF upsampler)
     except Exception:
-        print("[pixal3d] natten not installed: NAF upsampler off", flush=True)
+        naf = "0"
+    if naf == "0":
+        print("[pixal3d] NAF upsampler off", flush=True)
         for cfg in PX3D.IMAGE_COND_CONFIGS.values():
             cfg["use_naf_upsample"] = False
 
