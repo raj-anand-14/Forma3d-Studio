@@ -60,6 +60,7 @@ TripoSG and MIDI-3D produce **geometry**. The *Texture* switch colours the mesh 
 
 | Route | Quality | Limit | Setup |
 |---|---|---|---|
+| **Kaggle GPU, recommended** ([notebook](kaggle/Forma3D_GPU_Server_Kaggle.ipynb)) | Hunyuan3D-2 shape + texture, painting on its own GPU | ~30 GPU hours / week, 30 GB RAM, 2 × T4 | Verify phone → New Notebook → File → Import Notebook → GPU T4 x2 + Internet on → Run All |
 | **Google Colab GPU** ([open notebook](https://colab.research.google.com/github/raj-anand-14/Forma3d-Studio/blob/main/colab/Forma3D_GPU_Server.ipynb)) | Hunyuan3D-2 shape + texture | none per day; Colab sessions last a few hours | Runtime → T4 GPU → Run all → click the link it prints |
 | **Hugging Face Spaces** | TRELLIS, Hunyuan3D-2, TripoSG, Stable Fast 3D | about 3 runs / 5 GPU-min a day with a free account (2 min without) | Paste a free Read token in Settings |
 | **In-browser Quick Mesh** | front-facing relief | none | nothing |

@@ -402,9 +402,10 @@ textarea{font:inherit;font-size:14px;color:var(--ink);background:rgba(0,0,0,.3);
         <div class="row"><label for="stagedBuild">Show every stage</label><span class="switch"><input type="checkbox" id="stagedBuild" checked><i></i></span></div>
       </div>
       <div class="box" style="padding:12px">
-        <p class="note" style="color:var(--ink);font-weight:600;margin-bottom:6px">Your free GPU server (Google Colab)</p>
-        <p class="note" style="margin-bottom:10px">Realistic textured models with no daily limit: run the free notebook, then it connects here automatically.</p>
-        <a class="btn violet full" style="display:block;margin-bottom:8px" target="_blank" rel="noopener" href="https://colab.research.google.com/github/raj-anand-14/Forma3d-Studio/blob/main/colab/Forma3D_GPU_Server.ipynb">Open the free Colab notebook</a>
+        <p class="note" style="color:var(--ink);font-weight:600;margin-bottom:6px">Your free GPU server (Kaggle or Colab)</p>
+        <p class="note" style="margin-bottom:10px">Realistic textured models with no daily limit: run a free notebook, then it connects here automatically. <b>Kaggle</b> is recommended (30 GB RAM, 2 GPUs): download the notebook, then on kaggle.com choose Create → New Notebook → File → Import Notebook.</p>
+        <a class="btn violet full" style="display:block;margin-bottom:8px" target="_blank" rel="noopener" href="https://github.com/raj-anand-14/Forma3d-Studio/blob/main/kaggle/Forma3D_GPU_Server_Kaggle.ipynb">Get the Kaggle notebook (recommended)</a>
+        <a class="btn full" style="display:block;margin-bottom:8px" target="_blank" rel="noopener" href="https://colab.research.google.com/github/raj-anand-14/Forma3d-Studio/blob/main/colab/Forma3D_GPU_Server.ipynb">Open the Colab notebook</a>
         <div style="display:flex;gap:6px"><input type="text" id="serverUrl" placeholder="https://….trycloudflare.com" style="flex:1;font-size:13px" spellcheck="false"><button class="btn" id="serverGo">Connect</button></div>
         <p class="note" id="serverNote" style="margin-top:6px"></p>
       </div>
@@ -522,9 +523,9 @@ textarea{font:inherit;font-size:14px;color:var(--ink);background:rgba(0,0,0,.3);
   <h3 id="choiceTitle">HD model couldn't run</h3>
   <p class="note" id="choiceWhy" style="color:#e7e4ff"></p>
   <section><h5>Get realistic HD models for free</h5><ul>
-    <li><b>Free Colab GPU</b>: no daily limit. Run the notebook, then click its link.</li>
+    <li><b>Free Kaggle or Colab GPU</b>: no daily limit. Run the notebook, then click its link.</li>
     <li><b>Free Hugging Face account</b>: about 3 HD models a day. Add a Read token.</li></ul></section>
-  <button class="btn" id="chColab">Open the free Colab notebook</button>
+  <button class="btn" id="chColab">Get the free GPU notebook (Kaggle)</button>
   <button class="btn" id="chToken" style="background:rgba(255,255,255,.18);color:#fff">Add a free Hugging Face token</button>
   <button class="btn" id="chQuick" style="background:transparent;color:#fff;border:1px solid rgba(255,255,255,.4)">Make a Quick Mesh now (lower quality)</button>
   <button class="btn" id="chCancel" style="background:transparent;color:#e7e4ff;border:0">Cancel</button>
@@ -2314,7 +2315,7 @@ function askChoice(why){
   $('choiceModal').classList.add('on');
   return new Promise(res => {
     const done = v => { $('choiceModal').classList.remove('on'); ['chColab','chToken','chQuick','chCancel'].forEach(id => $(id).onclick = null); res(v); };
-    $('chColab').onclick = () => { window.open('https://colab.research.google.com/github/raj-anand-14/Forma3d-Studio/blob/main/colab/Forma3D_GPU_Server.ipynb', '_blank', 'noopener'); done('colab'); };
+    $('chColab').onclick = () => { window.open('https://github.com/raj-anand-14/Forma3d-Studio/blob/main/kaggle/Forma3D_GPU_Server_Kaggle.ipynb', '_blank', 'noopener'); done('colab'); };
     $('chToken').onclick = () => { openTool('settings'); $('hfToken2').focus(); done('token'); };
     $('chQuick').onclick = () => done('quick');
     $('chCancel').onclick = () => done('cancel');

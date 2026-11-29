@@ -252,13 +252,17 @@ class HunyuanEngine:
         subject = work_dir / "subject.png"
         image.save(subject)
         textured = work_dir / "textured.glb"
-        # give the painter all the memory: drop the shape model (it reloads from disk next time)
-        self.shape = self.rembg = None
-        self._free()
+        env = dict(os.environ)
+        paint_gpu = os.environ.get("FORMA3D_PAINT_GPU")  # e.g. "1" on Kaggle's 2 x T4: painting gets its own GPU
+        if paint_gpu:
+            env["CUDA_VISIBLE_DEVICES"] = paint_gpu
+        else:  # one GPU: give the painter all the memory (the shape model reloads from disk next time)
+            self.shape = self.rembg = None
+            self._free()
         progress(62, "Painting texture (Hunyuan3D-Paint, separate process)")
         worker = Path(__file__).with_name("paint_worker.py")
         proc = subprocess.Popen([sys.executable, "-u", str(worker), str(output_path), str(subject), str(textured)],
-                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env)
         tail = []
         for line in proc.stdout:
             print(line, end="", flush=True)
@@ -270,7 +274,7 @@ class HunyuanEngine:
             shutil.copyfile(textured, output_path)
             return
         if code in (-9, 137):
-            why = "it ran out of memory (free Colab limit). Try Detail: Draft, or a GPU with more RAM"
+            why = "it ran out of memory. On free Colab use the Kaggle notebook instead (more RAM, 2 GPUs)"
         else:
             why = next((l for l in reversed(tail) if l and not l.startswith("[")), f"exit code {code}")[:300]
         self.warning = "Texture painting failed, so this is the untextured shape: " + why
