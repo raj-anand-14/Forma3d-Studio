@@ -350,7 +350,7 @@ class HunyuanEngine:
         except Exception:
             pass
 
-    def generate(self, *, image_path, back_path=None, mode, faces, texture, seed, max_objects, mask_path, work_dir, output_path, progress, hints=()):
+    def generate(self, *, image_path, back_path=None, mode, faces, texture, seed, max_objects, mask_path, work_dir, output_path, progress, hints=(), model=None):
         import torch
         from hy3dgen.shapegen import DegenerateFaceRemover, FaceReducer, FloaterRemover
 
@@ -370,6 +370,9 @@ class HunyuanEngine:
             octree = int(os.environ.get("FORMA3D_OCTREE_HUGE", "640"))
         else:
             octree = 512 if faces >= 200_000 else 380
+        if model == "pixal3d":
+            return self._generate_pixal(image, faces=faces, seed=seed, max_objects=max_objects, hints=hints,
+                                        work_dir=Path(work_dir), output_path=output_path, progress=progress)
         if os.environ.get("FORMA3D_SPLIT_PEOPLE", "1") != "0":
             people = []
             try:
@@ -495,6 +498,102 @@ class HunyuanEngine:
             part.apply_transform(mats[i])
             scene.add_geometry(part, node_name=f"person_{i + 1}", geom_name=f"person_{i + 1}")
         scene.export(str(output_path), file_type="glb", include_normals=True)
+        progress(94, "Exporting GLB")
+
+    # ---------------- Pixal3D (pixel-aligned shape + PBR texture in one model; see kaggle/pixal3d_setup.sh) ----------
+    @staticmethod
+    def pixal_dir():
+        px = os.environ.get("PX_DIR", "/kaggle/working/px")
+        ok = os.path.exists(os.path.join(px, "env", "bin", "python")) and os.path.exists(os.path.join(px, "Pixal3D", "inference.py"))
+        return px if ok else None
+
+    def _run_pixal(self, jobs, work_dir, progress):
+        import json
+        import subprocess
+        px = self.pixal_dir()
+        if not px:
+            raise RuntimeError("Pixal3D is not installed on this GPU server (run kaggle/pixal3d_setup.sh)")
+        (work_dir / "pixal_jobs.json").write_text(json.dumps(jobs))
+        env = dict(os.environ, PX_DIR=px)
+        env.pop("PYTHONPATH", None)  # Hunyuan's packages must not shadow Pixal3D's
+        gpu = os.environ.get("FORMA3D_PAINT_GPU")
+        if gpu:  # Kaggle 2 x T4: Pixal3D runs on the second GPU
+            env["CUDA_VISIBLE_DEVICES"] = gpu
+        else:  # one GPU: make room
+            self.shape = self.rembg = None
+            self._free()
+        worker = Path(__file__).with_name("pixal_worker.py")
+        proc = subprocess.Popen([os.path.join(px, "env", "bin", "python"), "-u", str(worker), str(work_dir / "pixal_jobs.json")],
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env)
+        n, tail = len(jobs), []
+        stages = {"[Pipeline] Loading": "loading Pixal3D", "[MoGe-2]": "estimating the camera", "[Inference] Running": "generating 3D",
+                  "[Inference] Extracting GLB": "baking texture + mesh"}
+        k = 1
+        for line in proc.stdout:
+            print(line, end="", flush=True)
+            tail = (tail + [line.strip()])[-20:]
+            if line.startswith("[pixal3d] generating"):
+                k = int(line.split()[-1].split("/")[0])
+            for key, what in stages.items():
+                if line.startswith(key):
+                    pct = 25 + int(65 * (k - 1 + list(stages).index(key) / len(stages)) / n)
+                    progress(pct, f"Pixal3D: {what}" + (f" (person {k} of {n})" if n > 1 else ""))
+        if proc.wait() != 0:
+            why = next((l for l in reversed(tail) if l and not l.startswith("[")), "unknown error")
+            raise RuntimeError("Pixal3D failed: " + why[:300])
+
+    def _generate_pixal(self, image, *, faces, seed, max_objects, hints, work_dir, output_path, progress):
+        import shutil
+        import trimesh
+        tex = 4096 if faces >= 1_000_000 else 2048
+        res = int(os.environ.get("FORMA3D_PX_RES", "1024"))
+        people = []
+        if os.environ.get("FORMA3D_SPLIT_PEOPLE", "1") != "0":
+            try:
+                progress(22, "Looking for people")
+                from group import split_people
+                people = split_people(image, max_people=max(2, min(int(max_objects or 4), 6)), hints=hints or ())
+            except Exception as e:
+                print("[forma3d] person split skipped:", repr(e), flush=True)
+        if len(people) < 2:
+            subject = work_dir / "subject.png"
+            image.save(subject)
+            out = work_dir / "pixal.glb"
+            self._run_pixal([{"image": str(subject), "out": str(out), "faces": int(faces), "texture": tex,
+                              "resolution": res, "seed": int(seed)}], work_dir, progress)
+            shutil.copyfile(out, output_path)
+            progress(94, "Exporting GLB")
+            return
+        # group photo: one Pixal3D model per person, placed as in the photo (see group.py)
+        from group import _bbox, camera_sign, front_order, person_image, place
+        n, (W, H) = len(people), image.size
+        order = front_order(people)
+        fulls, crops, jobs = [], [], []
+        for i, m in enumerate(people):
+            comp, _vis, full = person_image(image, m, [people[j] for j in range(n) if j != i])
+            x0, y0, x1, y1 = _bbox(full)
+            pad = int(0.04 * max(x1 - x0, y1 - y0))
+            box = (max(0, x0 - pad), max(0, y0 - pad), min(W, x1 + pad), min(H, y1 + pad))
+            comp.crop(box).save(work_dir / f"person{i + 1}.png")
+            fulls.append(full)
+            crops.append(box)
+        share = [f.sum() for f in fulls]
+        share = [v / sum(share) for v in share]
+        for i in range(n):
+            jobs.append({"image": str(work_dir / f"person{i + 1}.png"), "out": str(work_dir / f"person{i + 1}_pixal.glb"),
+                         "faces": max(50_000, int(faces * share[i])), "texture": tex, "resolution": res, "seed": int(seed)})
+        print(f"[forma3d] {n} people found: Pixal3D builds each one separately", flush=True)
+        self._run_pixal(jobs, work_dir, progress)
+        progress(91, "Placing the people as in the photo")
+        meshes = [trimesh.load(j["out"], force="mesh", process=False) for j in jobs]
+        x0, y0, x1, y1 = crops[0]
+        sign, fit = camera_sign(meshes[0], fulls[0][y0:y1, x0:x1])
+        mats = place(meshes, fulls, order, sign)
+        scene = trimesh.Scene()
+        for i, part in enumerate(meshes):
+            part.apply_transform(mats[i])
+            scene.add_geometry(part, node_name=f"person_{i + 1}", geom_name=f"person_{i + 1}")
+        scene.export(str(output_path), file_type="glb")
         progress(94, "Exporting GLB")
 
 

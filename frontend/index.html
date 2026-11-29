@@ -269,6 +269,7 @@ textarea{font:inherit;font-size:14px;color:var(--ink);background:rgba(0,0,0,.3);
         <div class="row" style="border:0;padding:2px 2px"><span style="font-size:13px">Back side</span>
           <div class="pills" id="subject"><button type="button" data-s="object" aria-pressed="true">Object</button><button type="button" data-s="person" aria-pressed="false">Person</button></div></div>
         <p class="note" id="subjectNote" style="padding:0 2px"></p>
+        <div class="row" id="gpuModelRow" style="border:0;padding:2px 2px" hidden><span style="font-size:13px">GPU model</span><select id="gpuModel" class="mini"><option value="hunyuan">Hunyuan3D-2 (fast)</option><option value="pixal3d">Pixal3D (sharpest, slower)</option></select></div>
         <div class="row" id="peopleRow" style="border:0;padding:2px 2px" hidden><span style="font-size:13px" id="peopleTxt">People in the photo</span><button type="button" class="mini" id="peopleBtn">Check people</button></div>
         <div id="mvBox" hidden>
           <div class="mvgrid" id="mvGrid">
@@ -1049,6 +1050,7 @@ async function generateApi(o){
   fd.append('texture', o.texture); fd.append('seed', o.seed); fd.append('max_objects', o.maxObjects);
   const mask = $('maskFile').files[0]; if (o.mode === 'group' && mask) fd.append('mask', mask);
   if (S.hints && S.hints.length) fd.append('hints', JSON.stringify(S.hints));
+  if (!$('gpuModelRow').hidden && $('gpuModel').value === 'pixal3d' && o.mode !== 'multi') fd.append('model', 'pixal3d');
   if (o.mode === 'multi' && S.mv.back) fd.append('back', S.mv.back.file);
   setProgress(2, 'Uploading to your GPU');
   const r = await fetchRetry(API + '/api/generate', {method:'POST', body:fd}, 'Uploading', 3);
@@ -1094,6 +1096,7 @@ async function healthOf(base){
   try{ const r = await fetch(base + '/api/health', {cache:'no-store', signal: ctl.signal}); if (!r.ok) throw new Error('HTTP ' + r.status); return await r.json(); }
   finally{ clearTimeout(t); }
 }
+document.addEventListener('change', e => { if (e.target && e.target.id === 'gpuModel') try{ localStorage.setItem('f3d_model', e.target.value); }catch(_){} });
 function useServer(j){
   S.api = true;
   $('optServer').hidden = false; $('engine').value = 'server';
@@ -1101,6 +1104,9 @@ function useServer(j){
   $('modeTxt').textContent = 'GPU server: ' + String(j.engine || 'connected');
   $('serverUrl').value = API; $('serverNote').textContent = 'Connected · engine: ' + String(j.engine) + '. HD Model uses your GPU.';
   $('engineNote').textContent = j.engine === 'mock' ? 'Your backend is in mock mode. Set FORMA3D_ENGINE=hunyuan on a GPU server for real AI models.' : '';
+  const px = Array.isArray(j.models) && j.models.includes('pixal3d');
+  $('gpuModelRow').hidden = !px;
+  try{ const v = localStorage.getItem('f3d_model'); if (px && v) $('gpuModel').value = v; }catch(e){}
   setEngineUI(); syncTabsServer(); syncPeopleRow();
   setTimeout(resumeJob, 500);
 }

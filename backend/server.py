@@ -76,7 +76,7 @@ async def _read_limited(f: UploadFile) -> bytes:
 
 @app.get("/api/health")
 def health():
-    info = {"engine": engine.name}
+    info = {"engine": engine.name, "models": ["hunyuan"] + (["pixal3d"] if getattr(engine, "pixal_dir", lambda: None)() else [])}
     try:
         import torch
         if torch.cuda.is_available():
@@ -98,6 +98,7 @@ async def generate(
     mask: UploadFile | None = File(None),
     back: UploadFile | None = File(None),
     hints: str = Form(""),
+    model: str = Form("hunyuan"),
 ):
     if mode not in ("individual", "group"):
         raise HTTPException(400, "mode must be 'individual' or 'group'")
@@ -122,6 +123,10 @@ async def generate(
         back_path.write_bytes(await _read_limited(back))
     params = dict(image_path=img_path, back_path=back_path, mode=mode, faces=QUALITY_FACES[quality], texture=texture,
                   seed=seed, max_objects=max(2, min(12, max_objects)), mask_path=mask_path, work_dir=job_dir)
+    if model not in ("hunyuan", "pixal3d"):
+        raise HTTPException(400, "model must be hunyuan or pixal3d")
+    if model == "pixal3d":
+        params["model"] = model
     h = _hints(hints)
     if h:
         params["hints"] = h
