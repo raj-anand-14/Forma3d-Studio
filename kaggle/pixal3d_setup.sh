@@ -20,8 +20,17 @@ export MAX_JOBS=${MAX_JOBS:-4}
 echo "CUDA arch $TORCH_CUDA_ARCH_LIST, $MAX_JOBS build jobs"
 
 step "virtual environment (shares the system PyTorch)"
-[ -x env/bin/python ] || python -m venv --system-site-packages env
+# Kaggle's Python has no ensurepip, so the venv is made without its own pip and uses the system pip
+# module, which installs into the venv (sys.prefix). Never continue outside the venv: that would change
+# the packages the Hunyuan server depends on.
+[ -x env/bin/python ] || python -m venv --system-site-packages --without-pip env
+if [ ! -x env/bin/python ]; then echo "PIXAL3D NOT READY: could not create the virtual environment"; exit 1; fi
 . env/bin/activate
+pip() { "$PX/env/bin/python" -m pip "$@"; }
+case "$(python -c 'import sys;print(sys.prefix)')" in
+  "$PX/env") ;;
+  *) echo "PIXAL3D NOT READY: not inside the virtual environment"; exit 1 ;;
+esac
 python -c "import torch;print('torch',torch.__version__,'cuda',torch.version.cuda)"
 
 step "python packages"
