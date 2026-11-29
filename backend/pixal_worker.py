@@ -161,6 +161,37 @@ def trace_stages(pipe):
         setattr(pipe, name, wrapped)
 
 
+def fixed_kernels():
+    """FlexGEMM benchmarks 8 Triton tile configs x 3 split-K settings for every new layer shape; on a T4
+    each benchmark compiles a kernel on the CPU, so decoding one model spent 30+ min compiling. Use
+    one T4-safe config instead (64x64x32 tiles, small shared memory): each kernel compiles once."""
+    import sys as _sys
+    import triton
+    import flex_gemm  # noqa: F401  (imports its kernels)
+    from flex_gemm.utils import autotuner as at
+    tile = [triton.Config({"B1": 64, "B2": 64, "BK": 32}, num_stages=2, num_warps=4)]
+    n_tile = n_split = 0
+    for name, mod in list(_sys.modules.items()):
+        if not name.startswith("flex_gemm"):
+            continue
+        for obj in list(vars(mod).values()):
+            if isinstance(obj, at.TritonPersistentCacheAutotuner):
+                if all(k in ("B1", "B2", "BK") for c in obj.configs for k in c.kwargs):
+                    obj.configs, n_tile = tile, n_tile + 1
+            elif isinstance(obj, at.PersistentCacheAutoTuner):
+                cfgs = obj.configs or []
+                if cfgs and all(set(c) == {"SPLITK"} for c in cfgs):
+                    obj.configs, n_split = [{"SPLITK": 1}], n_split + 1
+                elif not cfgs and obj.config_fn is not None:
+                    real_fn = obj.config_fn
+
+                    def one(*a, _f=real_fn, **kw):
+                        c = _f(*a, **kw)
+                        return c[:1] if c else c
+                    obj.config_fn, n_split = one, n_split + 1
+    print(f"[pixal3d] T4: fixed kernel configs ({n_tile} tiled, {n_split} split-K)", flush=True)
+
+
 def main(jobs_path):
     faulthandler.register(signal.SIGUSR1, all_threads=True)
     import torch
@@ -181,6 +212,8 @@ def main(jobs_path):
     import o_voxel
 
     native_bf16 = torch.cuda.get_device_capability(0)[0] >= 8
+    if not native_bf16 and os.environ.get("PX_TUNE_KERNELS", "0") != "1":
+        fixed_kernels()
     model_path = PX3D.MODEL_PATH
     if not native_bf16 and os.environ.get("PX_FLOW_DTYPE", "float32") == "float16":
         model_path = fp16_model_dir()
