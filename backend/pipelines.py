@@ -326,9 +326,15 @@ class HunyuanEngine:
         if image.mode != "RGBA" or np.asarray(image.convert("RGBA"))[..., 3].min() > 250:
             image = self.rembg(image.convert("RGB"))
         faces = int(faces)
-        huge = faces > 600_000  # Max 2M / Extreme 3M: paint a quarter, then subdivide + snap (densify.py)
+        huge = faces > 600_000  # 2M / 3M / 5M: paint 1/4 (or 1/16 for 5M), then subdivide + snap (densify.py)
+        split = 16 if faces >= 4_000_000 else 4
         progress(25, "Generating shape (Hunyuan3D-2)")
-        octree = int(os.environ.get("FORMA3D_OCTREE_HUGE", "640")) if huge else 512 if faces >= 200_000 else 380
+        if faces >= 4_000_000:
+            octree = int(os.environ.get("FORMA3D_OCTREE_ULTIMATE", "768"))
+        elif huge:
+            octree = int(os.environ.get("FORMA3D_OCTREE_HUGE", "640"))
+        else:
+            octree = 512 if faces >= 200_000 else 380
         while True:
             try:
                 with torch.inference_mode():
@@ -336,18 +342,19 @@ class HunyuanEngine:
                                       guidance_scale=5.0, num_chunks=20000, mc_algo="mc",
                                       generator=torch.Generator("cuda").manual_seed(int(seed)))[0]
                 break
-            except torch.cuda.OutOfMemoryError:
-                if octree <= 512:
+            except (torch.cuda.OutOfMemoryError, RuntimeError) as e:
+                if octree <= 512 or "out of memory" not in str(e).lower():
                     raise
-                print(f"[forma3d] octree {octree} ran out of GPU memory, retrying at 512", flush=True)
+                lower = 640 if octree > 640 else 512
+                print(f"[forma3d] octree {octree} ran out of GPU memory, retrying at {lower}", flush=True)
                 self._free()
-                octree = 512
+                octree = lower
         print(f"[forma3d] shape generated (octree {octree}, {len(mesh.faces):,} raw faces)", flush=True)
         progress(55, "Cleaning mesh")
         mesh = FloaterRemover()(mesh)
         mesh = DegenerateFaceRemover()(mesh)
         dense = mesh if huge else None
-        mesh = FaceReducer()(mesh, max_facenum=(faces + 3) // 4 if huge else faces)
+        mesh = FaceReducer()(mesh, max_facenum=-(-faces // split) if huge else faces)
         mesh.export(str(output_path))  # keep the shape even if texturing fails below
         if texture:
             back = None
@@ -361,13 +368,13 @@ class HunyuanEngine:
             self._paint(image, output_path, Path(work_dir), progress, back,
                         tex_size=os.environ.get("FORMA3D_TEX_SIZE_HUGE", "4096") if huge else None)
         if huge:
-            progress(90, f"Adding detail: {faces / 1e6:.0f}M faces from the full-resolution surface")
+            progress(90, f"Adding detail: {faces / 1e6:.0f}M faces from the full-resolution surface ({len(dense.faces) / 1e6:.1f}M raw)")
             from densify import densify
             try:
                 densify(str(output_path), dense, str(output_path), faces)
             except Exception as e:  # keep the painted 500k-750k model rather than failing the job
                 print("[forma3d] densify failed:", repr(e), flush=True)
-                self.warning = (self.warning + " | " if self.warning else "") + f"Could not add the extra detail ({e}); this is the {faces // 4:,}-face model."
+                self.warning = (self.warning + " | " if self.warning else "") + f"Could not add the extra detail ({e}); this is the {faces // split:,}-face model."
             dense = None
         progress(94, "Exporting GLB")
 
