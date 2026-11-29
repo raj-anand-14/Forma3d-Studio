@@ -51,14 +51,15 @@ def main(jobs_path):
     os.chdir(REPO)
     # The model's pipeline.json asks for briaai/RMBG-2.0, a gated repo. Use the open BiRefNet
     # (MIT) instead; the studio sends cut-out RGBA images anyway, so it is rarely used.
-    from pixal3d.pipelines.rembg import BiRefNet as _brn
-    _init = _brn.BiRefNet.__init__
+    from pixal3d.pipelines import rembg as _rembg
+    _cls = _rembg.BiRefNet  # the class (the package re-exports it over the submodule name)
+    _init = _cls.__init__
 
     def _open_init(self, model_name="ZhengPeng7/BiRefNet", *a, **kw):
         if "RMBG" in str(model_name):
             model_name = os.environ.get("PX_REMBG", "ZhengPeng7/BiRefNet")
         _init(self, model_name, *a, **kw)
-    _brn.BiRefNet.__init__ = _open_init
+    _cls.__init__ = _open_init
     import inference as PX3D  # Pixal3D's own inference script
     import o_voxel
 
