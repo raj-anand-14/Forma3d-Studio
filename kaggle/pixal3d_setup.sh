@@ -35,7 +35,7 @@ python -c "import torch;print('torch',torch.__version__,'cuda',torch.version.cud
 
 step "python packages"
 pip install -q imageio imageio-ffmpeg easydict ninja zstandard kornia timm plyfile lpips tqdm trimesh \
-    opencv-python-headless "transformers==4.57.3" "diffusers==0.37.1" "accelerate==1.13.0" || fail pip
+    opencv-python-headless "transformers==4.57.3" "diffusers==0.37.1" "accelerate==1.13.0" "huggingface_hub<1.0" || fail pip
 pip install -q "git+https://github.com/microsoft/MoGe.git" || fail moge
 pip install -q https://github.com/LDYang694/Storages/releases/download/20260430/utils3d-0.0.2-py3-none-any.whl || fail utils3d
 
