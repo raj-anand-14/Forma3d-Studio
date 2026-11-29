@@ -87,6 +87,9 @@ for repo in ["TencentARC/Pixal3D", "camenduru/dinov3-vitl16-pretrain-lvd1689m", 
 print("weights ready")
 EOF
 
+# packages installed later (MoGe, utils3d) can pull a newer huggingface_hub than transformers accepts
+pip install -q "huggingface_hub<1.0" || fail hub-pin
+
 step "import check"
 cd "$PX/Pixal3D" && ATTN_BACKEND=sdpa SPARSE_ATTN_BACKEND=sdpa python -c "
 import pixal3d, o_voxel, cumesh, flex_gemm, nvdiffrast.torch
