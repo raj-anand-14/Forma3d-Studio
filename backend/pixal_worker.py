@@ -22,6 +22,13 @@ REPO = os.path.join(PX, "Pixal3D")
 os.environ.setdefault("ATTN_BACKEND", "sdpa")
 os.environ.setdefault("SPARSE_ATTN_BACKEND", "sdpa")
 os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
+# FlexGEMM benchmarks its Triton kernels the first time it sees each layer size (on a T4 this takes
+# ~20 min for the 1024 decoders). The results are saved, so keep them next to the install: every
+# later model reuses them and only new sizes are tuned.
+_TUNE = os.path.join(PX, "flex_gemm_autotune.json")
+if not os.path.exists(_TUNE) and os.path.exists(os.path.expanduser("~/.flex_gemm/autotune_cache.json")):
+    shutil.copyfile(os.path.expanduser("~/.flex_gemm/autotune_cache.json"), _TUNE)
+os.environ.setdefault("FLEX_GEMM_AUTOTUNE_CACHE_PATH", _TUNE)
 
 
 def fp16_model_dir():
