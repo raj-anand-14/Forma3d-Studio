@@ -6,7 +6,7 @@
 
 Pixal3D generates the model aligned with the photo's pixels (no canonical-pose guessing), with PBR
 texture baked in, so no separate painting step is needed. On GPUs without native bfloat16 (T4 =
-Turing) the bf16 flow models are run in float32 instead; low-VRAM mode keeps one model on the GPU at
+Turing) the bf16 flow models stay bf16 in RAM and run in float32 on the GPU; low-VRAM mode keeps one model on the GPU at
 a time (~10-12 GB peak), which fits a 15 GB T4.
 """
 import json
@@ -48,6 +48,30 @@ def fp16_model_dir():
     return dst
 
 
+def upcast_on_gpu(pipe):
+    """T4 has no bfloat16 and float16 overflows in the flow transformers. Keep the bf16 weights in CPU
+    RAM (4 x 1.3B would need ~21 GB as float32) and run them in float32 only while on the GPU."""
+    import torch
+    models = getattr(pipe, "models", {}) or {}
+    for name, m in models.items():
+        if not hasattr(m, "convert_to") or getattr(m, "dtype", None) != torch.bfloat16:
+            continue
+        real_to, real_cpu = m.to, m.cpu
+
+        def to(*a, _m=m, _to=real_to, **kw):
+            out = _to(*a, **kw)
+            dev = a[0] if a else kw.get("device")
+            if dev is not None and torch.device(dev).type == "cuda":
+                _m.convert_to(torch.float32)
+            return out
+
+        def cpu(_m=m, _cpu=real_cpu):
+            _m.convert_to(torch.bfloat16)
+            return _cpu()
+        m.to, m.cpu = to, cpu
+        print(f"[pixal3d] {name}: bf16 in RAM, float32 on the GPU", flush=True)
+
+
 def main(jobs_path):
     import torch
     sys.path.insert(0, REPO)
@@ -67,7 +91,20 @@ def main(jobs_path):
     import o_voxel
 
     native_bf16 = torch.cuda.get_device_capability(0)[0] >= 8
-    model_path = PX3D.MODEL_PATH if native_bf16 else fp16_model_dir()
+    model_path = PX3D.MODEL_PATH
+    if not native_bf16 and os.environ.get("PX_FLOW_DTYPE", "float32") == "float16":
+        model_path = fp16_model_dir()
+    real_init, cache = PX3D.init_pipeline, {}
+
+    def init_pipeline(model_path=PX3D.MODEL_PATH, device="cuda", low_vram=False):
+        key = (model_path, device, low_vram)
+        if key not in cache:  # load once for all jobs
+            pipe = real_init(model_path, device=device, low_vram=low_vram)
+            if not native_bf16 and model_path == PX3D.MODEL_PATH:
+                upcast_on_gpu(pipe)
+            cache[key] = pipe
+        return cache[key]
+    PX3D.init_pipeline = init_pipeline
     try:
         import natten  # noqa: F401  (needed by the NAF upsampler)
     except Exception:
