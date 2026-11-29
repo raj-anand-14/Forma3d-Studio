@@ -6,7 +6,7 @@
 
 Pixal3D generates the model aligned with the photo's pixels (no canonical-pose guessing), with PBR
 texture baked in, so no separate painting step is needed. On GPUs without native bfloat16 (T4 =
-Turing) the bf16 flow models are run in float16 instead; low-VRAM mode keeps one model on the GPU at
+Turing) the bf16 flow models are run in float32 instead; low-VRAM mode keeps one model on the GPU at
 a time (~10-12 GB peak), which fits a 15 GB T4.
 """
 import json
@@ -23,10 +23,13 @@ os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
 
 
 def fp16_model_dir():
-    """Local copy of the Pixal3D model with bf16 -> fp16 in the configs (weights are symlinked)."""
+    """Local copy of the Pixal3D model with the bf16 flow models switched to PX_FLOW_DTYPE (weights are
+    symlinked). float16 overflows in the 1.3B flow transformers (NaN latent -> empty mesh), so the
+    default on GPUs without bfloat16 is float32: slower, but correct."""
+    want = os.environ.get("PX_FLOW_DTYPE", "float32")
     from huggingface_hub import snapshot_download
     src = snapshot_download("TencentARC/Pixal3D")
-    dst = os.path.join(PX, "model_fp16")
+    dst = os.path.join(PX, "model_" + want)
     if os.path.exists(os.path.join(dst, "pipeline.json")):
         return dst
     os.makedirs(os.path.join(dst, "ckpts"), exist_ok=True)
@@ -38,7 +41,7 @@ def fp16_model_dir():
         if f.endswith(".json"):
             cfg = json.load(open(s))
             if cfg.get("args", {}).get("dtype") in ("bfloat16", "bf16"):
-                cfg["args"]["dtype"] = "float16"
+                cfg["args"]["dtype"] = want
             json.dump(cfg, open(d, "w"), indent=2)
         elif not os.path.exists(d):
             os.symlink(os.path.realpath(s), d)
