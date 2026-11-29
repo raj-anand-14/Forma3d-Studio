@@ -30,7 +30,7 @@ OUT = Path(os.environ.get("FORMA3D_OUTPUT", ROOT / "outputs"))
 OUT.mkdir(parents=True, exist_ok=True)
 FRONTEND = ROOT.parent / "frontend"
 MAX_BYTES = 20 * 1024 * 1024
-QUALITY_FACES = {"low": 10_000, "medium": 50_000, "high": 200_000}
+QUALITY_FACES = {"low": 10_000, "medium": 50_000, "high": 200_000, "ultra": 500_000}
 
 engine = get_engine(os.environ.get("FORMA3D_ENGINE", "mock"))
 # One GPU job at a time; others wait in the queue.
@@ -98,7 +98,7 @@ async def generate(
     if mode not in ("individual", "group"):
         raise HTTPException(400, "mode must be 'individual' or 'group'")
     if quality not in QUALITY_FACES:
-        raise HTTPException(400, "quality must be low, medium or high")
+        raise HTTPException(400, "quality must be low, medium, high or ultra")
     if image.content_type not in ("image/png", "image/jpeg", "image/webp"):
         raise HTTPException(400, "Upload a PNG, JPG or WEBP image")
 

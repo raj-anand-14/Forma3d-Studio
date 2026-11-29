@@ -12,10 +12,10 @@ def main(mesh_path, image_path, out_path):
     import torch
     import trimesh
     from PIL import Image
-    from hy3dgen.texgen import Hunyuan3DPaintPipeline
+    from hd_paint import load_painter
 
     print("[paint] loading Hunyuan3D-Paint (first time downloads several GB)", flush=True)
-    paint = Hunyuan3DPaintPipeline.from_pretrained("tencent/Hunyuan3D-2")
+    paint = load_painter()
     print("[paint] painting", flush=True)
     mesh = trimesh.load(mesh_path, force="mesh")
     with torch.inference_mode():

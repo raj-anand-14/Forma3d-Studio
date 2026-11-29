@@ -321,7 +321,8 @@ class HunyuanEngine:
             image = self.rembg(image.convert("RGB"))
         progress(25, "Generating shape (Hunyuan3D-2)")
         with torch.inference_mode():
-            mesh = self.shape(image=image, num_inference_steps=5 if self.turbo else 30, octree_resolution=380,
+            octree = 512 if int(faces) >= 200_000 else 380  # finer surface for High / Ultra detail
+            mesh = self.shape(image=image, num_inference_steps=5 if self.turbo else 30, octree_resolution=octree,
                               guidance_scale=5.0, num_chunks=20000, mc_algo="mc",
                               generator=torch.Generator("cuda").manual_seed(int(seed)))[0]
         print("[forma3d] shape generated", flush=True)

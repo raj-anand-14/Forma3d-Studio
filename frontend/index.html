@@ -286,7 +286,7 @@ textarea{font:inherit;font-size:14px;color:var(--ink);background:rgba(0,0,0,.3);
       </div>
       <div class="sec">General settings</div>
       <details class="box" open><summary>Geometry &amp; Texture</summary>
-        <div class="row"><label for="quality">Detail</label><select id="quality"><option value="low">Draft · 10k faces</option><option value="medium" selected>Standard · 50k</option><option value="high">High · 200k</option></select></div>
+        <div class="row"><label for="quality">Detail</label><select id="quality"><option value="low">Draft · 10k faces</option><option value="medium" selected>Standard · 50k</option><option value="high">High · 200k</option><option value="ultra">Ultra · 500k (GPU server)</option></select></div>
         <div class="row"><label for="texture">Texture</label><span class="switch"><input type="checkbox" id="texture" checked><i></i></span></div>
         <div class="row"><label for="seed">Seed</label><input type="number" id="seed" value="42" min="0"></div>
       </details>
@@ -1110,7 +1110,7 @@ async function generateCloud(o){
   const {Client, handle_file} = await gradio();
   const tok = $('hfToken').value.trim();
   const auth = Object.assign({events: ['data', 'status']}, /^hf_/.test(tok) ? {token: tok} : {});
-  o.faces = {low:10000, medium:50000, high:200000}[o.quality];
+  o.faces = {low:10000, medium:50000, high:200000, ultra:200000}[o.quality];
   const f = await cleanInput();
   if (o.mode === 'multi'){
     try{ return await generateMultiView(o, f, Client, handle_file, auth); }
@@ -1206,7 +1206,7 @@ async function aiMask(W, H){
   return m;
 }
 async function generateLocalAI(o){
-  const res = {low:80, medium:128, high:192}[o.quality];
+  const res = {low:80, medium:128, high:192, ultra:192}[o.quality];
   const {W, H} = gridSize(res);
   await loadRmbg(3, 30);
   await loadDepth(30, 60);
@@ -1228,7 +1228,7 @@ async function generateLocalAI(o){
 
 /* ---- Basic demo (no AI) ---- */
 async function generateDemo(o){
-  const res = {low:64, medium:110, high:170}[o.quality];
+  const res = {low:64, medium:110, high:170, ultra:170}[o.quality];
   const {W, H} = gridSize(res);
   setProgress(30, 'Removing background'); await sleep(250);
   const d = drawTo(W, H).data;
