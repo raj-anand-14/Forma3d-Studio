@@ -751,7 +751,17 @@ $('peopleCv').addEventListener('click', e => {
 });
 $('peopleUndo').addEventListener('click', () => { if (S.hints.length){ S.hints.pop(); fetchPeople(); } });
 $('peopleClear').addEventListener('click', () => { if (S.hints.length){ S.hints = []; fetchPeople(); } });
-['peopleDone','peopleClose'].forEach(id => $(id).addEventListener('click', () => { $('peopleModal').classList.remove('on'); syncPeopleRow(); }));
+['peopleDone','peopleClose'].forEach(id => $(id).addEventListener('click', () => {
+  $('peopleModal').classList.remove('on'); syncPeopleRow();
+  if (S.peopleWait){ const w = S.peopleWait; S.peopleWait = null; $('peopleDone').textContent = 'Done'; w(id === 'peopleDone'); } }));
+// before building a photo of several people: show who is who and build exactly that (fixable with a click)
+async function confirmPeople(){
+  if (S.peopleN == null) await fetchPeople();
+  if (!S.peopleN || S.peopleN < 2) return true;
+  $('peopleDone').textContent = 'Looks right: build it';
+  $('peopleModal').classList.add('on'); drawPeople(); peopleChips();
+  return new Promise(res => { S.peopleWait = res; });
+}
 
 /* ---------- mode ---------- */
 function setMode(m){
@@ -2095,6 +2105,7 @@ async function generate(){
   if (!S.file || S.busy) return;
   S.busy = true; S.jobId = null; S.cancelling = false; genUI(true); closePops();
   const engine = $('engine').value;
+  if (engine === 'server' && S.api && !(await confirmPeople())){ S.busy = false; genUI(false); return; }
   const opts = {subject:S.subject, mode:S.mode, quality:$('quality').value, texture:$('texture').checked, seed:+$('seed').value || 0, maxObjects:+$('maxObj').value || 6};
   startCloud(); waitTile(true);
   try{
