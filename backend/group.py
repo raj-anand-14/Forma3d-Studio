@@ -116,7 +116,7 @@ def enhance(rgb, alpha=None, log=print):
     return (out * 255).astype(np.uint8), True
 
 
-def split_people( max_people=4, min_score=0.6, min_area=0.04, device=None, hints=()):
+def split_people(rgba, max_people=4, min_score=0.6, min_area=0.04, device=None, hints=()):
     """Return a list of person masks (bool HxW, largest first) that tile the subject's alpha, or [] if the
     image holds fewer than two people. Each subject pixel goes to the person with the highest mask score.
     hints: user clicks (person number in largest-first order, x, y) saying "this pixel belongs to that person"."""
