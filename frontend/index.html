@@ -2136,13 +2136,22 @@ function emOpen(){
   EM.scene.add(EM.boxMesh, EM.boxLines); emResetBox(true);
   emResize();
   const c = full.getCenter(new THREE.Vector3()), sz = full.getSize(new THREE.Vector3());
-  EM.ctl.target.copy(c); EM.dist = Math.max(sz.y, sz.x, sz.z) * 1.9 + 0.3; EM.cam.position.copy(c).add(new THREE.Vector3(0.55, 0.2, 1).normalize().multiplyScalar(EM.dist)); EM.ctl.update();
+  EM.ctl.target.copy(c); const d0 = new THREE.Vector3(0.55, 0.2, 1).normalize(); EM.dist = emFit(d0); EM.cam.position.copy(c).add(d0.multiplyScalar(EM.dist)); EM.ctl.update();
 }
 function emClose(){ EM.on = false; $('editm').classList.remove('on'); }
-function emResetBox(silent){ const pad = 0.04, s = EM.full.getSize(new THREE.Vector3()).multiplyScalar(pad); EM.box.copy(EM.full).expandByVector(s); EM.dirty = true; }
+function emResetBox(silent){ const pad = 0.015, s = EM.full.getSize(new THREE.Vector3()).multiplyScalar(pad); EM.box.copy(EM.full).expandByVector(s); EM.dirty = true; }
+function emFit(dir){ // distance at which the whole model box sits inside the stage for this viewing direction, with room for the toolbar
+  const c = EM.full.getCenter(new THREE.Vector3()), up0 = Math.abs(dir.y) > 0.99 ? new THREE.Vector3(0, 0, -1) : new THREE.Vector3(0, 1, 0);
+  const right = new THREE.Vector3().crossVectors(up0, dir).normalize(), up = new THREE.Vector3().crossVectors(dir, right).normalize();
+  const th = Math.tan(EM.cam.fov * Math.PI / 360), asp = Math.max(0.5, EM.cam.aspect), pad = EM.full.clone().expandByScalar(0.02);
+  let d = 0.2;
+  for (let i = 0; i < 8; i++){ const v = new THREE.Vector3(i & 1 ? pad.max.x : pad.min.x, i & 2 ? pad.max.y : pad.min.y, i & 4 ? pad.max.z : pad.min.z).sub(c);
+    d = Math.max(d, v.dot(dir) + Math.max(Math.abs(v.dot(right)) / (0.88 * asp * th), Math.abs(v.dot(up)) / (0.80 * th))); }
+  return d;
+}
 function emView(ax, sg){ // swing the camera to look at the model along an axis
   const dir = new THREE.Vector3(ax === 'x' ? sg : 0, ax === 'y' ? sg : 0, ax === 'z' ? sg : 0); if (ax === 'y') dir.z = sg * 0.001;
-  EM.tween = {t0: performance.now(), from: EM.cam.position.clone().sub(EM.ctl.target), to: dir.normalize().multiplyScalar(EM.dist)};
+  EM.tween = {t0: performance.now(), from: EM.cam.position.clone().sub(EM.ctl.target), to: dir.normalize().multiplyScalar(emFit(dir))};
 }
 function emDrag(e, btn, ax, sg){
   e.preventDefault(); e.stopPropagation(); btn.setPointerCapture(e.pointerId); EM.ctl.enabled = false; EM.tween = null;
