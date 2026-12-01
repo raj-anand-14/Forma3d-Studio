@@ -205,18 +205,15 @@ def split_parts(glb_path, image_path, labels_path, cam, out_path, log=print):
     for f, c in votes.items():
         face_lab[f] = c.most_common(1)[0][0]
     log(f"[parts] {len(votes)} faces labelled from the photo (overlap {iou:.2f}); spreading to the rest")
-    # spread labels over the surface (multi-source breadth-first search on face adjacency)
-    adj = collections.defaultdict(list)
-    for a_, b_ in g.face_adjacency:
-        adj[a_].append(b_)
-        adj[b_].append(a_)
-    queue = collections.deque(np.nonzero(face_lab)[0].tolist())
-    while queue:
-        f = queue.popleft()
-        for nb in adj[f]:
-            if face_lab[nb] == 0:
-                face_lab[nb] = face_lab[f]
-                queue.append(nb)
+    # hidden faces (backs, sides) take the label of the nearest labelled face in 3D: across the body's
+    # own thickness rather than along the surface, which would leak through the spots where bodies touch
+    from scipy.spatial import cKDTree
+    cen = np.asarray(g.triangles_center)
+    known = np.nonzero(face_lab)[0]
+    if len(known):
+        _, nn = cKDTree(cen[known]).query(cen[face_lab == 0], k=8)
+        votes_n = face_lab[known][nn]
+        face_lab[face_lab == 0] = np.array([np.bincount(v).argmax() for v in votes_n])
     face_lab[face_lab == 0] = np.bincount(face_lab[face_lab > 0]).argmax() if (face_lab > 0).any() else 1
     out = trimesh.Scene()
     for k in range(1, n_people + 1):
