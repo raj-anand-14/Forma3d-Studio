@@ -299,6 +299,28 @@ textarea{font:inherit;font-size:14px;color:var(--ink);background:rgba(0,0,0,.3);
 #go .goStop{display:none}
 #go.cancel .goRun{display:none}
 #go.cancel .goStop{display:inline}
+
+/* ---- Edit Mesh editor ---- */
+.editm{position:fixed;inset:0;z-index:30;background:#0e1014;display:none;flex-direction:column;color:#fff}
+.editm.on{display:flex}
+.editm header{display:flex;align-items:center;gap:10px;padding:14px 22px;font:600 17px Sora,sans-serif}
+.editm header button{margin-left:auto;background:none;border:0;color:#fff;cursor:pointer;padding:6px}
+.editm .stg{position:relative;flex:1;margin:0 18px 18px;border-radius:22px;background:#26272c;overflow:hidden}
+.editm canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+.editm .info{position:absolute;right:130px;top:18px;display:grid;grid-template-columns:auto auto;gap:6px 22px;font-size:13px;color:#9aa0a8}
+.editm .info b{color:#fff;font-weight:500;text-align:right}
+.editm .hnd{position:absolute;width:30px;height:30px;margin:-15px 0 0 -15px;border-radius:50%;border:1.5px solid #fff;background:rgba(30,30,34,.55);color:#fff;display:grid;place-items:center;cursor:grab;padding:0;touch-action:none}
+.editm .hnd.off{display:none}
+.editm .hnd svg{width:16px;height:16px;pointer-events:none}
+.editm .gz{position:absolute;right:26px;top:14px;width:96px;height:96px;border-radius:50%;background:rgba(255,255,255,.05)}
+.editm .gz button{position:absolute;width:20px;height:20px;margin:-10px 0 0 -10px;border-radius:50%;border:0;font:700 10px Inter,sans-serif;color:#10131a;cursor:pointer;padding:0;display:grid;place-items:center}
+.editm .gz button.neg{width:12px;height:12px;margin:-6px 0 0 -6px;font-size:0;opacity:.8}
+.editm .bar{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);display:flex;align-items:center;gap:8px;background:#17181c;border-radius:26px 26px 0 0;padding:10px 20px;bottom:0}
+.editm .bar button{background:none;border:0;color:#fff;font:500 14px Inter,sans-serif;cursor:pointer;padding:8px 12px;border-radius:20px;display:flex;gap:8px;align-items:center}
+.editm .bar button.pri{background:#ffd21f;color:#17181c;font-weight:600}
+.editm .bar button.dng{background:rgba(244,63,94,.18);color:#ff8fa3}
+.editm .bar button:disabled{opacity:.4;cursor:default}
+.editm .sel{position:absolute;left:24px;top:18px;font-size:13px;color:#d8c867}
 </style>
 </head>
 <body>
@@ -578,6 +600,7 @@ textarea{font:inherit;font-size:14px;color:var(--ink);background:rgba(0,0,0,.3);
       <button id="redoBtn" title="Redo" disabled><svg class="i" viewBox="0 0 24 24"><path d="m15 14 5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/></svg></button>
       <span class="asep"></span>
       <button id="retryBtn"><svg class="i" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.4-5.7M20 4v4h-4"/></svg>Regenerate</button>
+      <button id="editBtn" title="Select a region and trim or delete it"><svg class="i" viewBox="0 0 24 24"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><rect x="9" y="9" width="6" height="6" rx="1"/></svg>Edit mesh</button>
       <button id="printBtn"><svg class="i" viewBox="0 0 24 24"><path d="M6 9V3h12v6M6 18H4v-7h16v7h-2M7 14h10v7H7z"/></svg>3D Print</button>
       <button id="checkBtn"><svg class="i" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><path d="m8 12 3 3 5-6"/></svg>Check printability</button>
       <span class="asep"></span>
@@ -627,6 +650,15 @@ textarea{font:inherit;font-size:14px;color:var(--ink);background:rgba(0,0,0,.3);
   <button class="btn" id="chQuick" style="background:transparent;color:#fff;border:1px solid rgba(255,255,255,.4)">Make a Quick Mesh now (lower quality)</button>
   <button class="btn" id="chCancel" style="background:transparent;color:#e7e4ff;border:0">Cancel</button>
 </div></div>
+<div class="editm" id="editm" role="dialog" aria-modal="true" aria-label="Edit mesh">
+  <header><svg class="i" viewBox="0 0 24 24" style="width:20px;height:20px"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><rect x="9" y="9" width="6" height="6" rx="1"/></svg>Edit Mesh<button id="emClose" aria-label="Close"><svg class="i" viewBox="0 0 24 24" style="width:22px;height:22px"><path d="M6 6l12 12M18 6 6 18"/></svg></button></header>
+  <div class="stg" id="emStage"><canvas id="emCanvas"></canvas>
+    <div class="sel" id="emSel"></div>
+    <div class="info"><span>Topology</span><b id="emTopo">-</b><span>Faces</span><b id="emFaces">-</b><span>Vertices</span><b id="emVerts">-</b></div>
+    <div class="gz" id="emGz"></div>
+    <div class="bar"><button id="emReset"><svg class="i" viewBox="0 0 24 24" style="width:18px;height:18px"><path d="M20 12a8 8 0 1 1-2.4-5.7M20 4v4h-4"/></svg>Reset Box</button><button class="pri" id="emKeep" title="Keep only what is inside the box">Keep selection</button><button class="dng" id="emDel" title="Remove what is inside the box">Delete selection</button></div>
+  </div>
+</div>
 <div class="modal" id="peopleModal" role="dialog" aria-modal="true" aria-labelledby="peopleTitle"><div class="mbox" style="width:min(760px,94vw);max-height:94vh;overflow:auto">
   <h3 id="peopleTitle">People in this photo <button class="mini" id="peopleClose" style="color:#fff;border-color:rgba(255,255,255,.4)">✕</button></h3>
   <p class="note" id="peopleNote" style="color:#e7e4ff;margin:0">Each colour is one person. Each person is built as their own 3D model and placed as in the photo. If part of someone has the wrong colour, pick that person below and click the part.</p>
@@ -2045,6 +2077,128 @@ $('upload3d').addEventListener('change', async e => {
     await saveAsset({name: f.name, engine:'upload', mode:'-', kind}, obj, f);
   }catch(err){ toast('Could not open that file: ' + (err.message || err)); }
 });
+
+
+/* ================= Edit Mesh: purple quad view, selection box with handles, clickable angle gizmo ================= */
+const EM = {r:null, scene:null, cam:null, ctl:null, box:new THREE.Box3(), full:new THREE.Box3(), parts:[], boxMesh:null, boxLines:null, hnd:[], tween:null, on:false, dirty:true, selN:0};
+const EM_AX = [['x', 1, 0xf43f5e], ['x', -1, 0xf43f5e], ['y', 1, 0x84cc16], ['y', -1, 0x84cc16], ['z', 1, 0x3b82f6], ['z', -1, 0x3b82f6]];
+const EM_ICON = ax => '<svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + (ax === 'y' ? '<path d="M12 5v14M8 9l4-4 4 4M8 15l4 4 4-4"/>' : '<path d="M5 12h14M9 8l-4 4 4 4M15 8l4 4-4 4"/>') + '</svg>';
+function emInit(){
+  if (EM.r) return;
+  const cv = $('emCanvas');
+  EM.r = new THREE.WebGLRenderer({canvas:cv, antialias:true}); EM.r.setPixelRatio(Math.min(devicePixelRatio, 2)); EM.r.setClearColor(0x26272c, 1);
+  EM.scene = new THREE.Scene(); EM.cam = new THREE.PerspectiveCamera(38, 1, 0.01, 100);
+  EM.scene.add(new THREE.HemisphereLight(0xffffff, 0x5a5f8a, 1.0)); const kl = new THREE.DirectionalLight(0xffffff, 0.8); kl.position.set(2, 3, 3); EM.scene.add(kl);
+  EM.ctl = new THREE.OrbitControls(EM.cam, cv); EM.ctl.enableDamping = true; EM.ctl.dampingFactor = 0.12; EM.ctl.addEventListener('start', () => { EM.tween = null; });
+  // six face handles
+  EM_AX.forEach(([ax, sg], i) => {
+    const b = document.createElement('button'); b.className = 'hnd'; b.innerHTML = EM_ICON(ax); b.setAttribute('aria-label', 'Move the ' + (sg > 0 ? '+' : '-') + ax.toUpperCase() + ' side of the box');
+    b.addEventListener('pointerdown', e => emDrag(e, b, ax, sg)); $('emStage').appendChild(b); EM.hnd.push(b);
+  });
+  // angle gizmo
+  EM.gz = EM_AX.map(([ax, sg, col]) => { const b = document.createElement('button'); b.style.background = '#' + col.toString(16).padStart(6, '0'); b.className = sg < 0 ? 'neg' : ''; b.textContent = sg > 0 ? ax.toUpperCase() : '';
+    b.title = (sg > 0 ? '' : '-') + ax.toUpperCase() + ' view'; b.addEventListener('click', () => emView(ax, sg)); $('emGz').appendChild(b); return b; });
+  new ResizeObserver(emResize).observe($('emStage'));
+  $('emClose').addEventListener('click', emClose); $('emReset').addEventListener('click', emResetBox);
+  $('emKeep').addEventListener('click', () => emApply(true)); $('emDel').addEventListener('click', () => emApply(false));
+  addEventListener('keydown', e => { if (e.key === 'Escape' && EM.on) emClose(); });
+  (function loop(){ requestAnimationFrame(loop); if (EM.on) emFrame(); })();
+}
+function emResize(){ if (!EM.r) return; const st = $('emStage'), w = st.clientWidth, h = st.clientHeight; if (!w || !h) return; EM.r.setSize(w, h, false); EM.cam.aspect = w / h; EM.cam.updateProjectionMatrix(); }
+function emOpen(){
+  if (!model || !V.parts.length) return toast('Generate or open a model first.');
+  emInit(); EM.on = true; $('emStage').parentElement.classList.add('on');
+  // rebuild the scene content from the current model
+  EM.parts.forEach(o => EM.scene.remove(o.group)); EM.parts = [];
+  const full = new THREE.Box3(); let tris = 0, verts = 0;
+  model.updateMatrixWorld(true);
+  V.parts.forEach(({mesh}) => {
+    if (!mesh.visible || !mesh.geometry.attributes.position) return;
+    const g = mesh.geometry, P = g.attributes.position, I = g.index ? g.index.array : null, F = I ? I.length / 3 : P.count / 3, M = mesh.matrixWorld;
+    const cen = new Float32Array(F * 3), v = new THREE.Vector3(), a = new THREE.Vector3(), b = new THREE.Vector3();
+    for (let f = 0; f < F; f++){ const i0 = I ? I[f*3] : f*3, i1 = I ? I[f*3+1] : f*3+1, i2 = I ? I[f*3+2] : f*3+2;
+      v.fromBufferAttribute(P, i0).applyMatrix4(M); a.fromBufferAttribute(P, i1).applyMatrix4(M); b.fromBufferAttribute(P, i2).applyMatrix4(M);
+      cen[f*3] = (v.x + a.x + b.x) / 3; cen[f*3+1] = (v.y + a.y + b.y) / 3; cen[f*3+2] = (v.z + a.z + b.z) / 3; }
+    const group = new THREE.Group(); group.matrixAutoUpdate = false; group.matrix.copy(M); group.matrixWorldNeedsUpdate = true;
+    const solid = new THREE.Mesh(stripped(g), new THREE.MeshLambertMaterial({color:0x7468ee, side:THREE.DoubleSide, polygonOffset:true, polygonOffsetFactor:1, polygonOffsetUnits:1})); group.add(solid);
+    let lines; try{ const q = quadInfo(mesh); lines = new THREE.BufferGeometry(); lines.setAttribute('position', new THREE.BufferAttribute(q.lines, 3)); }catch(e){ lines = new THREE.WireframeGeometry(stripped(g)); }
+    group.add(new THREE.LineSegments(lines, new THREE.LineBasicMaterial({color:0xc9c3ff, transparent:true, opacity:0.55})));
+    EM.scene.add(group); group.updateMatrixWorld(true); EM.parts.push({mesh, group, cen, F, paired: !!(mesh.userData.pairedQuads || (mesh.parent && mesh.parent.userData.pairedQuads))});
+    full.union(new THREE.Box3().setFromObject(solid)); tris += F; verts += P.count;
+  });
+  if (full.isEmpty()) { EM.on = false; $('emStage').parentElement.classList.remove('on'); return toast('Nothing visible to edit.'); }
+  EM.full.copy(full); EM.tris = tris; EM.verts = verts;
+  $('emTopo').textContent = V.topo === 'quad' || EM.parts.some(p => p.paired) ? 'Quad' : 'Triangle'; $('emFaces').textContent = (EM.parts.some(p => p.paired) ? Math.round(tris / 2) : tris).toLocaleString(); $('emVerts').textContent = verts.toLocaleString();
+  // selection box
+  if (EM.boxMesh){ EM.scene.remove(EM.boxMesh, EM.boxLines); }
+  EM.boxMesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({color:0xffd21f, transparent:true, opacity:0.13, depthWrite:false, side:THREE.DoubleSide}));
+  EM.boxLines = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1)), new THREE.LineBasicMaterial({color:0xffe45c}));
+  EM.scene.add(EM.boxMesh, EM.boxLines); emResetBox(true);
+  emResize();
+  const c = full.getCenter(new THREE.Vector3()), sz = full.getSize(new THREE.Vector3());
+  EM.ctl.target.copy(c); EM.dist = Math.max(sz.y, sz.x, sz.z) * 1.9 + 0.3; EM.cam.position.copy(c).add(new THREE.Vector3(0.55, 0.2, 1).normalize().multiplyScalar(EM.dist)); EM.ctl.update();
+}
+function emClose(){ EM.on = false; $('editm').classList.remove('on'); }
+function emResetBox(silent){ const pad = 0.04, s = EM.full.getSize(new THREE.Vector3()).multiplyScalar(pad); EM.box.copy(EM.full).expandByVector(s); EM.dirty = true; }
+function emView(ax, sg){ // swing the camera to look at the model along an axis
+  const dir = new THREE.Vector3(ax === 'x' ? sg : 0, ax === 'y' ? sg : 0, ax === 'z' ? sg : 0); if (ax === 'y') dir.z = sg * 0.001;
+  EM.tween = {t0: performance.now(), from: EM.cam.position.clone().sub(EM.ctl.target), to: dir.normalize().multiplyScalar(EM.dist)};
+}
+function emDrag(e, btn, ax, sg){
+  e.preventDefault(); e.stopPropagation(); btn.setPointerCapture(e.pointerId); EM.ctl.enabled = false; EM.tween = null;
+  const key = ax, x0 = e.clientX, y0 = e.clientY, start = EM.box[sg > 0 ? 'max' : 'min'][key];
+  const c = EM.box.getCenter(new THREE.Vector3()), w = new THREE.Vector3(); const proj = p => { const q = p.clone().project(EM.cam), st = $('emStage'); return [q.x * st.clientWidth / 2, -q.y * st.clientHeight / 2]; };
+  const unit = new THREE.Vector3(); unit[key] = 1; const a = proj(c), b = proj(c.clone().add(unit)), dx = b[0] - a[0], dy = b[1] - a[1], len2 = dx * dx + dy * dy || 1;
+  const mv = ev => { const d = ((ev.clientX - x0) * dx + (ev.clientY - y0) * dy) / len2; let v = start + d;
+    const lo = EM.full.min[key] - 0.15, hi = EM.full.max[key] + 0.15;
+    if (sg > 0) v = Math.min(hi, Math.max(EM.box.min[key] + 0.02, v)); else v = Math.max(lo, Math.min(EM.box.max[key] - 0.02, v));
+    EM.box[sg > 0 ? 'max' : 'min'][key] = v; EM.dirty = true; };
+  const up = () => { EM.ctl.enabled = true; btn.removeEventListener('pointermove', mv); btn.removeEventListener('pointerup', up); btn.removeEventListener('pointercancel', up); };
+  btn.addEventListener('pointermove', mv); btn.addEventListener('pointerup', up); btn.addEventListener('pointercancel', up);
+}
+function emCount(){
+  let n = 0, tot = 0; const B = EM.box;
+  EM.parts.forEach(p => { for (let f = 0; f < p.F; f++){ const x = p.cen[f*3], y = p.cen[f*3+1], z = p.cen[f*3+2]; if (x >= B.min.x && x <= B.max.x && y >= B.min.y && y <= B.max.y && z >= B.min.z && z <= B.max.z) n++; } tot += p.F; });
+  EM.selN = n; const q = EM.parts.some(p => p.paired) ? 2 : 1;
+  $('emSel').textContent = 'Selected ' + Math.round(n / q).toLocaleString() + ' of ' + Math.round(tot / q).toLocaleString() + ' faces';
+  $('emKeep').disabled = n === 0; $('emDel').disabled = n === 0;
+}
+function emFrame(){
+  if (EM.tween){ const k = Math.min(1, (performance.now() - EM.tween.t0) / 450), e = 1 - Math.pow(1 - k, 3);
+    const f = EM.tween.from, t = EM.tween.to, lf = f.length(), lt = t.length(); const q = new THREE.Quaternion().setFromUnitVectors(f.clone().normalize(), t.clone().normalize());
+    const cur = f.clone().normalize().applyQuaternion(new THREE.Quaternion().slerp.call(new THREE.Quaternion(), q, e)); // identity -> q
+    EM.cam.position.copy(EM.ctl.target).add(cur.multiplyScalar(lf + (lt - lf) * e)); if (k >= 1) EM.tween = null; }
+  EM.ctl.update();
+  const B = EM.box;
+  if (EM.dirty){ const sz = B.getSize(new THREE.Vector3()), c = B.getCenter(new THREE.Vector3()); EM.boxMesh.position.copy(c); EM.boxLines.position.copy(c); EM.boxMesh.scale.copy(sz); EM.boxLines.scale.copy(sz); emCount(); EM.dirty = false; }
+  EM.r.render(EM.scene, EM.cam);
+  // handles follow the box faces
+  const st = $('emStage'), W = st.clientWidth, Hh = st.clientHeight, c = B.getCenter(new THREE.Vector3());
+  EM_AX.forEach(([ax, sg], i) => { const p = c.clone(); p[ax] = sg > 0 ? B.max[ax] : B.min[ax]; const q = p.project(EM.cam); const h = EM.hnd[i];
+    h.classList.toggle('off', q.z > 1); h.style.left = (q.x * 0.5 + 0.5) * W + 'px'; h.style.top = (-q.y * 0.5 + 0.5) * Hh + 'px'; });
+  // gizmo: where each axis points on screen
+  const cr = new THREE.Vector3(), cu = new THREE.Vector3(), cf = new THREE.Vector3(); EM.cam.matrixWorld.extractBasis(cr, cu, cf);
+  EM_AX.forEach(([ax, sg], i) => { const d = new THREE.Vector3(); d[ax] = sg; const x = d.dot(cr), y = d.dot(cu), z = d.dot(cf); const b = EM.gz[i];
+    b.style.left = 48 + x * 34 + 'px'; b.style.top = 48 - y * 34 + 'px'; b.style.zIndex = Math.round(z * 10 + 10); b.style.opacity = z < -0.2 ? 0.55 : 1; });
+}
+function emApply(keep){
+  if (!EM.selN) return;
+  const B = EM.box; pushHistory(); let removedAll = [];
+  EM.parts.forEach(p => {
+    const g = p.mesh.geometry, I = g.index ? g.index.array : null, F = p.F, out = [];
+    const inside = f => { const x = p.cen[f*3], y = p.cen[f*3+1], z = p.cen[f*3+2]; return x >= B.min.x && x <= B.max.x && y >= B.min.y && y <= B.max.y && z >= B.min.z && z <= B.max.z; };
+    const step = p.paired ? 2 : 1;
+    for (let f = 0; f < F; f += step){ const ins = step === 2 && f + 1 < F ? (inside(f) || inside(f + 1)) : inside(f); if (ins !== keep) continue;
+      for (let k = 0; k < step && f + k < F; k++){ const ff = f + k; out.push(I ? I[ff*3] : ff*3, I ? I[ff*3+1] : ff*3+1, I ? I[ff*3+2] : ff*3+2); } }
+    if (!out.length){ removedAll.push(p.mesh); return; }
+    const ng = g.clone(); ng.setIndex(out); ng.computeBoundingBox(); ng.computeBoundingSphere(); clearOverlays(p.mesh); p.mesh.geometry = ng;
+    delete p.mesh.userData.quadInfo; p.mesh.userData.uvOrig = null;
+  });
+  removedAll.forEach(m => m.parent && m.parent.remove(m));
+  buildParts(); applyView(); updateProp(); updateStats();
+  emClose(); toast(keep ? 'Kept the selection. Undo restores the rest.' : 'Deleted the selection. Undo brings it back.', 5000);
+}
+$('editBtn').addEventListener('click', emOpen);
 
 /* ================= property panel & export ================= */
 function updateProp(){
