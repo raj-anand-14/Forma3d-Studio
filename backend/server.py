@@ -182,7 +182,12 @@ async def generate(
                   seed=seed, max_objects=max(2, min(12, max_objects)), mask_path=mask_path, work_dir=job_dir)
     if model not in ("hunyuan", "pixal3d"):
         raise HTTPException(400, "model must be hunyuan or pixal3d")
-    if model == "pixal3d":
+    smart = topology == "quad"
+    if smart:
+        # Smart Mesh is a low-poly quad model: the fast path (Hunyuan3D-2 turbo shape, a 50k-200k base)
+        # is all the remesher needs. Pixal3D's 1M-face, 20-minute run would only be thrown away.
+        params["faces"] = min(params["faces"], 200_000)
+    elif model == "pixal3d":
         params["model"] = model
     h = _hints(hints)
     if h:

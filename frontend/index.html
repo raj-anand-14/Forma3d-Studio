@@ -1167,7 +1167,7 @@ async function generateApi(o){
   fd.append('texture', o.texture); fd.append('seed', o.seed); fd.append('max_objects', o.maxObjects);
   const mask = $('maskFile').files[0]; if (o.mode === 'group' && mask) fd.append('mask', mask);
   if (S.hints && S.hints.length) fd.append('hints', JSON.stringify(S.hints));
-  if (!$('gpuModelRow').hidden && $('gpuModel').value === 'pixal3d' && o.mode !== 'multi') fd.append('model', 'pixal3d');
+  if (!S.smart && !$('gpuModelRow').hidden && $('gpuModel').value === 'pixal3d' && o.mode !== 'multi') fd.append('model', 'pixal3d');
   if (o.mode === 'multi' && S.mv.back) fd.append('back', S.mv.back.file);
   fd.append('parts', $('partsOn').checked); fd.append('texture_8k', $('tex8k').checked);
   if (S.smart){ fd.append('topology', 'quad'); fd.append('smart_faces', $('smartFaces').value); }
@@ -1668,12 +1668,15 @@ function openTool(t){
 }
 // HD Model / Quick Mesh tabs mirror the engine select
 $('qualityTabs').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return;
-  S.smart = b.dataset.e === 'smart'; $('engine').value = S.smart ? 'server' : b.dataset.e; $('engine').dispatchEvent(new Event('change')); });
+  const was = S.smart; S.smart = b.dataset.e === 'smart';
+  if (S.smart && !was){ S.texBefore = $('texture').checked; $('texture').checked = false; toast('Smart Mesh uses the fast shape model: about a minute, plain grey like a sculpt. Turn Texture on for colours (adds a few minutes).', 7000); }
+  if (!S.smart && was && S.texBefore != null) $('texture').checked = S.texBefore;
+  $('engine').value = S.smart ? 'server' : b.dataset.e; $('engine').dispatchEvent(new Event('change')); });
 function syncTabs(){
   const e = $('engine').value; if (e !== 'server') S.smart = false;
   [...$('qualityTabs').children].forEach(b => b.setAttribute('aria-pressed', S.smart ? b.dataset.e === 'smart' : b.dataset.e === e));
   $('smartRow').hidden = !S.smart;
-  $('goEta').textContent = {cloud:'~1–3 min', local:'~20 s', basic:'instant', server:'GPU'}[e] || '';
+  $('goEta').textContent = S.smart ? '~1 min' : ({cloud:'~1–3 min', local:'~20 s', basic:'instant', server:'GPU'}[e] || '');
 }
 $('engine').addEventListener('change', syncTabs);
 // popovers on the canvas tool strip
@@ -1779,7 +1782,8 @@ function render(){
 /* While a model is generating, the photo's silhouette is rebuilt as a cloud of points that gathers,
    breathes and pushes away from the mouse (hover over it). When idle, a 3D Forma3D mark turns slowly. */
 const PN = 14000, pGeo = new THREE.BufferGeometry(), pBase = new Float32Array(PN*3), pStart = new Float32Array(PN*3),
-      pPos = new Float32Array(PN*3), pOff = new Float32Array(PN*3), pCol = new Float32Array(PN*3);
+      pPos = new Float32Array(PN*3), pOff = new Float32Array(PN*3), pCol = new Float32Array(PN*3),
+      pRnd = Float32Array.from({length: PN}, () => 0.25 + Math.random() * 1.25), pAng = Float32Array.from({length: PN}, () => (Math.random() - 0.5) * 1.6);
 function scatterStart(){
   for (let i = 0; i < PN; i++){
     const r = 1.6 + Math.random(), th = Math.random()*6.283, ph = Math.acos(2*Math.random() - 1);
@@ -1856,14 +1860,21 @@ function cloudTick(now){
     const lr = ray.ray.clone().applyMatrix4(inv);
     if (lr.intersectPlane(plane, hit)){ mx = hit.x; my = hit.y; mz = hit.z; }
   }
-  const R = 0.24, R2 = R * R;
+  const R = 0.3, R2 = R * R, sig2 = 2 * 0.11 * 0.11, swirl = t * 1.7;
   for (let i = 0; i < PN*3; i += 3){
     const n = Math.sin(t*2.1 + i*0.013) * 0.006 + Math.sin(t*1.3 + i*0.007) * 0.005;
     let x = pStart[i] + (pBase[i] - pStart[i]) * e + n, y = pStart[i+1] + (pBase[i+1] - pStart[i+1]) * e + n, z = pStart[i+2] + (pBase[i+2] - pStart[i+2]) * e - n;
     const dx = x - mx, dy = y - my, d2 = dx*dx + dy*dy;
     let tx = 0, ty = 0, tz = 0;
-    if (d2 < R2){ const d = Math.sqrt(d2) + 1e-4, f = (1 - d / R) * 0.22; tx = dx / d * f; ty = dy / d * f; tz = f * 0.8 * Math.sign(z - mz || 1); }
-    pOff[i] += (tx - pOff[i]) * 0.18; pOff[i+1] += (ty - pOff[i+1]) * 0.18; pOff[i+2] += (tz - pOff[i+2]) * 0.18;
+    if (d2 < R2){
+      // a soft vortex, not a hard wall: each point has its own push and angle, so the gap is a fuzzy scatter
+      const j = i / 3, d = Math.sqrt(d2) + 1e-4, g = Math.exp(-d2 / sig2), f = 0.15 * g * pRnd[j];
+      const a = Math.atan2(dy, dx) + pAng[j] + swirl * g * 0.35, c = Math.cos(a), s = Math.sin(a);
+      tx = c * f + (-dy / d) * f * 0.45; ty = s * f + (dx / d) * f * 0.45;
+      tz = f * (1.2 + pRnd[j]) * (pAng[j] > 0 ? 1 : -1);
+    }
+    const k2 = d2 < R2 ? 0.08 : 0.05;  // ease in and out the same speed whether the cursor is slow or fast
+    pOff[i] += (tx - pOff[i]) * k2; pOff[i+1] += (ty - pOff[i+1]) * k2; pOff[i+2] += (tz - pOff[i+2]) * k2;
     pPos[i] = x + pOff[i]; pPos[i+1] = y + pOff[i+1]; pPos[i+2] = z + pOff[i+2];
   }
   pGeo.attributes.position.needsUpdate = true;

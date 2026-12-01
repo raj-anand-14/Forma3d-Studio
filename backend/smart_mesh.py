@@ -43,19 +43,104 @@ def _clean(g, max_faces=150_000):
     return m
 
 
+def _open_edges(Q):
+    """Number of edges used by only one face: each one is a crack or the rim of a hole."""
+    e = np.concatenate([Q[:, [0, 1]], Q[:, [1, 2]], Q[:, [2, 3]], Q[:, [3, 0]]])
+    e = e[e[:, 0] != e[:, 1]]
+    _, cnt = np.unique(np.sort(e, axis=1), axis=0, return_counts=True)
+    return int((cnt == 1).sum())
+
+
 def _remesh(PyNIM, g, count, log):
+    """Instant Meshes, keeping the try with the fewest cracks (its extraction can leave holes on thin parts)."""
     m = _clean(g)
-    tries = [(count, True, 2), (count, False, 2), (int(count * 0.7), False, 0)]
+    base = _open_edges(np.c_[m.faces, m.faces[:, 2]])  # cracks already in the input
+    best = None
+    tries = [(count, True, 2), (int(count * 1.6), True, 2), (count, False, 3), (int(count * 2.4), False, 2)]
     for n, align, smooth in tries:
         try:
             V, Q = PyNIM.remesh(np.asarray(m.vertices, np.float32), np.asarray(m.faces, np.uint32), max(100, n),
                                 rosy=4, posy=4, creaseAngle=0.0, align_to_boundaries=align, smooth_iter=smooth)
             V, Q = np.asarray(V, np.float64), np.asarray(Q, np.int64)
-            if len(Q) and Q.max() < len(V):
-                return V, Q
         except Exception as e:
             log(f"[smart mesh] retrying ({e})")
-    raise RuntimeError("quad remeshing failed")
+            continue
+        if not len(Q) or Q.min() < 0 or Q.max() >= len(V):
+            continue
+        holes = _open_edges(Q)
+        log(f"[smart mesh] {len(Q)} quads, {holes} open edges (input {base})")
+        if best is None or holes < best[2]:
+            best = (V, Q, holes)
+        if holes <= base + max(12, len(Q) // 400):  # clean enough: stop early, this is the fast path
+            break
+    if best is None:
+        raise RuntimeError("quad remeshing failed")
+    return best[0], best[1]
+
+
+def _repair(V, Q, log, max_loop=80):
+    """Close the holes the remesher left (quad fans around each hole), drop crumbs, orient faces outwards."""
+    e = np.concatenate([Q[:, [0, 1]], Q[:, [1, 2]], Q[:, [2, 3]], Q[:, [3, 0]]])
+    e = e[e[:, 0] != e[:, 1]]
+    key = np.sort(e, axis=1)
+    _, inv, cnt = np.unique(key, axis=0, return_inverse=True, return_counts=True)
+    border = e[cnt[inv.ravel()] == 1]
+    nxt = {}  # undirected: the remesher's quads are not always wound the same way; winding is fixed below
+    for a, b in border:
+        nxt.setdefault(int(a), []).append(int(b))
+        nxt.setdefault(int(b), []).append(int(a))
+    V = list(map(tuple, V))
+    newq, filled, used = [], 0, set()
+    for start in list(nxt):
+        if start in used or len(nxt[start]) != 2:
+            continue
+        loop, prev, cur = [start], None, start
+        while len(loop) <= max_loop:
+            nb = [x for x in nxt[cur] if x != prev]
+            if len(nxt[cur]) != 2 or not nb:
+                loop = []
+                break
+            prev, cur = cur, nb[0]
+            if cur == start:
+                break
+            loop.append(cur)
+        if cur != start or len(loop) < 3 or len(loop) > max_loop:
+            continue
+        used.update(loop)
+        P = np.array([V[i] for i in loop])
+        c = len(V)
+        V.append(tuple(P.mean(0)))
+        k = len(loop)
+        for j in range(0, k, 2):  # two rim edges per quad: (centre, a, b, c)
+            a, b, d = loop[j], loop[(j + 1) % k], loop[(j + 2) % k]
+            newq.append((c, a, b, d) if k - j >= 2 else (c, a, b, b))
+        filled += 1
+    V = np.asarray(V)
+    if newq:
+        Q = np.vstack([Q, np.asarray(newq, np.int64)])
+    # crumbs: pieces under 1% of the faces are remesher debris, not parts of the model
+    tri = np.vstack([Q[:, [0, 1, 2]], Q[:, [0, 2, 3]]])
+    m = trimesh.Trimesh(V, tri, process=False)
+    comp = trimesh.graph.connected_components(m.face_adjacency, nodes=np.arange(len(tri)), min_len=1)
+    nq = len(Q)
+    keep_q = np.zeros(nq, bool)
+    for cpt in comp:
+        if len(cpt) >= 0.01 * len(tri):
+            keep_q[cpt % nq] = True
+    dropped = int((~keep_q).sum())
+    Q = Q[keep_q]
+    # consistent winding, outward when closed
+    order = np.empty((len(Q) * 2, 3), np.int64)
+    order[0::2], order[1::2] = Q[:, [0, 1, 2]], Q[:, [0, 2, 3]]
+    m = trimesh.Trimesh(V, order.copy(), process=False)
+    try:
+        trimesh.repair.fix_normals(m)
+        flipped = ~(m.faces[0::2] == order[0::2]).all(1)
+        Q[flipped] = Q[flipped][:, [0, 3, 2, 1]]  # same diagonal, other way round
+    except Exception as ex:
+        log(f"[smart mesh] winding not fixed ({ex})")
+    log(f"[smart mesh] filled {filled} holes, dropped {dropped} stray quads, {_open_edges(Q)} open edges left")
+    return V, Q
 
 
 def smart_mesh(glb_in, glb_out, obj_out, target_faces=6000, log=print):
@@ -78,6 +163,10 @@ def smart_mesh(glb_in, glb_out, obj_out, target_faces=6000, log=print):
         # Instant Meshes' count is in vertices and comes out at ~2.2 quads per target: aim for half
         share = max(200, int(0.45 * target_faces * len(g.faces) / total))
         V, Q = _remesh(PyNIM, g, share, log)
+        V, Q = _repair(V, Q, log)
+        used = np.unique(Q)  # the fill centres are new vertices; drop any left unreferenced
+        remap = np.full(len(V), -1, np.int64); remap[used] = np.arange(len(used))
+        V, Q = V[used], remap[Q]
         order = np.empty((len(Q) * 2, 3), np.int64)
         order[0::2], order[1::2] = Q[:, [0, 1, 2]], Q[:, [0, 2, 3]]  # keep each quad's two triangles together
         col = _colors(g, V)
