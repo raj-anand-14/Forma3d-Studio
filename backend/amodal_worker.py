@@ -72,7 +72,7 @@ def main(job_file):
         vis.save(out / f"person{i + 1}_vis.png")
         np.save(out / f"person{i + 1}_full.npy", full)
         info.append({"who": who[i][0], "conf": who[i][1], "hidden": float(hidden[i]),
-                     "ai": inp is not None and hidden[i] > 0.03})
+                     "ai": bool(inp is not None and hidden[i] > 0.03)})
         print(f"[amodal] person {i + 1} done in {time.time() - t:.0f}s", flush=True)
     (out / "people.json").write_text(json.dumps(info))
 
