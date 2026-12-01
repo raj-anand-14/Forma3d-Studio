@@ -70,14 +70,15 @@ build cumesh ext/CuMesh
 build flex_gemm.ops.grid_sample --force-reinstall --no-deps ext/FlexGEMM
 build o_voxel --no-deps TRELLIS.2/o-voxel
 
-# NATTEN is only needed by the optional NAF feature upsampler; Pixal3D runs without it (slightly softer).
-step "natten (optional)"
+# NATTEN runs the NAF feature upsampler, which the Pixal3D models were trained with: required.
+# Building it takes 30-60 min on Kaggle (CUDA kernels for this GPU only).
+step "natten (30-60 min)"
 if python -c "import natten" 2>/dev/null; then echo "OK   natten (already installed)"
-elif NATTEN_CUDA_ARCH="$TORCH_CUDA_ARCH_LIST" NATTEN_N_WORKERS=$MAX_JOBS timeout 3000 \
+elif NATTEN_CUDA_ARCH="$TORCH_CUDA_ARCH_LIST" NATTEN_N_WORKERS=$MAX_JOBS \
      pip install --no-build-isolation "natten==0.21.0" > ext/natten.log 2>&1 && python -c "import natten"; then
   echo "OK   natten"
 else
-  tail -15 ext/natten.log; echo "SKIP natten: Pixal3D will run without the NAF upsampler"
+  tail -15 ext/natten.log; fail natten
 fi
 
 step "model weights (about 13 GB, downloaded once)"
@@ -94,7 +95,7 @@ pip install -q "huggingface_hub<1.0" || fail hub-pin
 
 step "import check"
 cd "$PX/Pixal3D" && ATTN_BACKEND=sdpa SPARSE_ATTN_BACKEND=sdpa python -c "
-import pixal3d, o_voxel, cumesh, flex_gemm, nvdiffrast.torch
+import pixal3d, o_voxel, cumesh, flex_gemm, nvdiffrast.torch, natten
 from pixal3d.pipelines import Pixal3DImageTo3DPipeline
 print('imports fine')" || fail imports
 cd "$PX"

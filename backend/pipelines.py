@@ -504,8 +504,16 @@ class HunyuanEngine:
     @staticmethod
     def pixal_dir():
         px = os.environ.get("PX_DIR", "/kaggle/working/px")
-        ok = os.path.exists(os.path.join(px, "env", "bin", "python")) and os.path.exists(os.path.join(px, "Pixal3D", "inference.py"))
-        return px if ok else None
+        # offered only once kaggle/pixal3d_setup.sh has finished with "PIXAL3D READY"
+        try:
+            with open(os.path.join(px, "setup.log"), "rb") as f:
+                f.seek(0, 2)
+                f.seek(max(0, f.tell() - 4000))
+                tail = f.read().decode("utf-8", "ignore").strip().splitlines()
+        except OSError:
+            return None
+        ready = [l for l in tail if l.startswith("PIXAL3D ")]
+        return px if ready and ready[-1].strip() == "PIXAL3D READY" else None
 
     _px_deps_ok = False
 
