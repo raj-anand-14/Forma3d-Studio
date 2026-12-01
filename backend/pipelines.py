@@ -422,6 +422,11 @@ class HunyuanEngine:
         progress(5, "Loading Hunyuan3D-2 (first run: download + load, a few minutes)")
         self._load_shape()
         image = Image.open(image_path)
+        size = image.size
+        image = self._hd(image, progress)
+        if image.size != size and hints:  # the user's clicks are in the original photo's pixels
+            k = image.size[0] / size[0]
+            hints = [(i, x * k, y * k) for i, x, y in hints]
         progress(15, "Removing background")
         if image.mode != "RGBA" or np.asarray(image.convert("RGBA"))[..., 3].min() > 250:
             image = self.rembg(image.convert("RGB"))
@@ -482,10 +487,44 @@ class HunyuanEngine:
             dense = None
         progress(94, "Exporting GLB")
 
+    _upscaler = None
+
+    def _hd(self, image, progress=None, target=2048):
+        """Blurry or small photo -> HD first (Real-ESRGAN x4, then down to `target` px on the long side), so
+        finding people, telling who is who and the shape model all work from a sharp picture."""
+        if os.environ.get("FORMA3D_HD_INPUT", "1") == "0" or max(image.size) >= 1600:
+            return image
+        weights = os.environ.get("FORMA3D_ESRGAN", "RealESRGAN_x4plus.pth")
+        if not os.path.exists(weights):
+            return image
+        try:
+            if progress:
+                progress(12, f"Making the photo HD ({image.size[0]}x{image.size[1]} -> Real-ESRGAN x4)")
+            if self._upscaler is None:
+                from esrgan import Upscaler
+                self._upscaler = Upscaler(weights)
+            rgba = image.convert("RGBA")
+            big = self._upscaler(rgba.convert("RGB"))
+            k = min(1.0, target / max(big.size))
+            size = (round(big.width * k), round(big.height * k))
+            big = big.resize(size, Image.LANCZOS)
+            if np.asarray(rgba)[..., 3].min() < 250:  # keep a cut-out's transparency
+                big.putalpha(rgba.getchannel("A").resize(size, Image.LANCZOS))
+            print(f"[forma3d] photo made HD: {image.size} -> {big.size}", flush=True)
+            return big
+        except Exception as e:  # out of memory etc.: carry on with the original
+            print("[forma3d] HD step skipped:", repr(e), flush=True)
+            return image
+
     def people(self, image_path, hints=(), max_people=6):
         """Who is where in the photo (for the studio's 'check people' step): list of masks, largest first."""
         from group import split_people
         image = Image.open(image_path)
+        size = image.size
+        image = self._hd(image)
+        if image.size != size and hints:  # the user's clicks are in the original photo's pixels
+            k = image.size[0] / size[0]
+            hints = [(i, x * k, y * k) for i, x, y in hints]
         if image.mode != "RGBA" or np.asarray(image.convert("RGBA"))[..., 3].min() > 250:
             if self.rembg is None:
                 from hy3dgen.rembg import BackgroundRemover
