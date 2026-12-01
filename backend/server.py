@@ -66,6 +66,7 @@ def _run(job_id: str, params: dict):
     if job_id in cancelled:
         _update(job_id, status="cancelled", stage="Cancelled")
         return
+    print(f"[forma3d] job {job_id} started", flush=True)
     try:
         out_path = OUT / f"{job_id}.glb"
         engine.warning = None
@@ -260,6 +261,13 @@ def log_tail(lines: int = 80):
         raise HTTPException(404, "No log file")
     text = path.read_text(errors="replace").splitlines()[-max(1, min(lines, 400)):]
     return {"lines": text}
+
+
+@app.get("/api/jobs")
+def recent_jobs():
+    """The latest jobs (newest last): id, status and stage."""
+    with lock:
+        return [{"id": k, "status": v.get("status"), "stage": v.get("stage")} for k, v in list(jobs.items())[-10:]]
 
 
 @app.get("/api/jobs/{job_id}")
