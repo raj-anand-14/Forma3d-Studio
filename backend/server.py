@@ -57,14 +57,48 @@ def _run(job_id: str, params: dict):
     try:
         out_path = OUT / f"{job_id}.glb"
         engine.warning = None
+        opts = params.pop("opts", {})
+        engine._tex8k, engine._parts = opts.get("tex8k", False), opts.get("parts", False)
         engine.generate(output_path=out_path, progress=progress, **params)
-        _update(job_id, status="done", progress=100, stage="Done", result_url=f"/api/files/{job_id}.glb",
-                warning=getattr(engine, "warning", None))
+        extra = {"downloads": {"glb": f"/api/files/{job_id}.glb"}}
+        if opts.get("parts"):
+            _split_components(out_path)
+        if opts.get("smart"):
+            progress(96, "Smart Mesh: clean quad topology")
+            from smart_mesh import smart_mesh
+            q_glb, q_obj = OUT / f"{job_id}_quad.glb", OUT / f"{job_id}_quad.obj"
+            n = smart_mesh(out_path, q_glb, q_obj, target_faces=int(opts.get("smart_faces", 6000)))
+            extra = {"downloads": {"glb": f"/api/files/{job_id}_quad.glb", "obj": f"/api/files/{job_id}_quad.obj",
+                                   "hd_glb": f"/api/files/{job_id}.glb"}, "topology": "quad", "quads": n}
+            out_path = q_glb
+        _update(job_id, status="done", progress=100, stage="Done", result_url=f"/api/files/{out_path.name}",
+                warning=getattr(engine, "warning", None), **extra)
     except Exception as e:  # report the failure to the UI, with the cause, and log the full traceback
         traceback.print_exc()
         tb = traceback.format_exc().strip().splitlines()
         where = next((l.strip() for l in reversed(tb) if l.strip().startswith("File ")), "")
         _update(job_id, status="failed", error=(f"{type(e).__name__}: {e}"[:600] + (f" | at {where}" if where else "")), stage="Failed")
+
+
+def _split_components(path):
+    """Generate in parts, for models that came out as one mesh: one part per separate piece."""
+    import trimesh
+    scene = trimesh.load(path)
+    if isinstance(scene, trimesh.Trimesh):
+        scene = trimesh.Scene(scene)
+    if len(scene.geometry) != 1:
+        return  # already in parts (one per person)
+    node = scene.graph.nodes_geometry[0]
+    xf, gname = scene.graph[node]
+    g = scene.geometry[gname]
+    pieces = [p for p in g.split(only_watertight=False) if len(p.faces) >= max(200, len(g.faces) // 200)]
+    if len(pieces) < 2:
+        return
+    out = trimesh.Scene()
+    for i, p in enumerate(sorted(pieces, key=lambda p: -len(p.faces))):
+        p.apply_transform(xf)
+        out.add_geometry(p, node_name=f"part_{i + 1}", geom_name=f"part_{i + 1}")
+    out.export(path, file_type="glb")
 
 
 async def _read_limited(f: UploadFile) -> bytes:
@@ -99,6 +133,10 @@ async def generate(
     back: UploadFile | None = File(None),
     hints: str = Form(""),
     model: str = Form("hunyuan"),
+    parts: bool = Form(False),
+    texture_8k: bool = Form(False),
+    topology: str = Form("triangle"),
+    smart_faces: int = Form(6000),
 ):
     if mode not in ("individual", "group"):
         raise HTTPException(400, "mode must be 'individual' or 'group'")
@@ -130,6 +168,8 @@ async def generate(
     h = _hints(hints)
     if h:
         params["hints"] = h
+    params["opts"] = {"parts": parts, "tex8k": texture_8k, "smart": topology == "quad",
+                      "smart_faces": max(500, min(50_000, smart_faces))}
     with lock:
         jobs[job_id] = {"status": "queued", "progress": 0, "stage": "Queued", "result_url": None, "error": None, "warning": None}
     pool.submit(_run, job_id, params)
@@ -186,9 +226,10 @@ def job(job_id: str):
 @app.get("/api/files/{name}")
 def files(name: str):
     path = (OUT / name).resolve()
-    if path.parent != OUT.resolve() or path.suffix != ".glb" or not path.exists():
+    types = {".glb": "model/gltf-binary", ".obj": "model/obj"}
+    if path.parent != OUT.resolve() or path.suffix not in types or not path.exists():
         raise HTTPException(404, "Not found")
-    return FileResponse(path, media_type="model/gltf-binary", filename=name)
+    return FileResponse(path, media_type=types[path.suffix], filename=name)
 
 
 if FRONTEND.exists():

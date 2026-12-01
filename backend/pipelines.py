@@ -266,6 +266,11 @@ class HunyuanEngine:
         if ok and textured.exists():
             shutil.copyfile(textured, output_path)
 
+    def _tex_size(self, huge):
+        if getattr(self, "_tex8k", False):
+            return "8192"
+        return os.environ.get("FORMA3D_TEX_SIZE_HUGE", "4096") if huge else None
+
     def _paint_env(self, tex_size=None):
         env = dict(os.environ)
         paint_gpu = os.environ.get("FORMA3D_PAINT_GPU")  # e.g. "1" on Kaggle's 2 x T4: painting gets its own GPU
@@ -403,7 +408,7 @@ class HunyuanEngine:
                         self.rembg = BackgroundRemover()
                     back = self.rembg(back.convert("RGB"))
             self._paint(image, output_path, Path(work_dir), progress, back,
-                        tex_size=os.environ.get("FORMA3D_TEX_SIZE_HUGE", "4096") if huge else None)
+                        tex_size=self._tex_size(huge))
         if huge:
             progress(90, f"Adding detail: {faces / 1e6:.0f}M faces from the full-resolution surface ({len(dense.faces) / 1e6:.1f}M raw)")
             from densify import densify
@@ -477,7 +482,7 @@ class HunyuanEngine:
         painted = False
         if texture:
             (work_dir / "paint_jobs.json").write_text(json.dumps(jobs))
-            env = self._paint_env(os.environ.get("FORMA3D_TEX_SIZE_HUGE", "4096") if huge else None)
+            env = self._paint_env(self._tex_size(huge))
             progress(62, f"Painting texture: {n} people (separate process)")
             painted = self._run_paint([str(work_dir / "paint_jobs.json")], env, progress, total=n)
         scene = trimesh.Scene()
@@ -581,7 +586,9 @@ class HunyuanEngine:
     def _generate_pixal(self, image, *, faces, seed, max_objects, hints, work_dir, output_path, progress):
         import shutil
         import trimesh
-        tex = 4096 if faces >= 1_000_000 else 2048
+        # Pixal3D's own mesh has ~1M faces; decimating it further melts faces and hands, so never go lower
+        faces = max(int(faces), 1_000_000)
+        tex = 8192 if getattr(self, "_tex8k", False) else 4096
         res = int(os.environ.get("FORMA3D_PX_RES", "1024"))
         people = []
         # Pixal3D is pixel-aligned: the whole photo already gives separate, correctly touching bodies, in
@@ -597,8 +604,24 @@ class HunyuanEngine:
             subject = work_dir / "subject.png"
             image.save(subject)
             out = work_dir / "pixal.glb"
-            self._run_pixal([{"image": str(subject), "out": str(out), "faces": int(faces), "texture": tex,
-                              "resolution": res, "seed": int(seed)}], work_dir, progress)
+            job = {"image": str(subject), "out": str(out), "faces": int(faces), "texture": tex,
+                   "resolution": res, "seed": int(seed)}
+            if getattr(self, "_parts", False):  # Generate in parts: one part per person
+                try:
+                    import numpy as np
+                    from PIL import Image as _Image
+                    from group import split_people
+                    progress(22, "Finding the people for parts")
+                    masks = split_people(image, max_people=6, hints=hints or ())
+                    if len(masks) >= 2:
+                        lab = np.zeros(masks[0].shape, np.uint8)
+                        for i, m in enumerate(masks):
+                            lab[m & (lab == 0)] = i + 1
+                        _Image.fromarray(lab).save(work_dir / "labels.png")
+                        job["labels"] = str(work_dir / "labels.png")
+                except Exception as e:
+                    print("[forma3d] parts: person split skipped:", repr(e), flush=True)
+            self._run_pixal([job], work_dir, progress)
             shutil.copyfile(out, output_path)
             progress(94, "Exporting GLB")
             return

@@ -15,6 +15,8 @@ env = dict(os.environ, FORMA3D_ENGINE='hunyuan', PYTHONPATH='/kaggle/working/Hun
            PX_DIR='/kaggle/working/px')
 if gpus >= 2:  # shape model on GPU 0; painting and Pixal3D on GPU 1
     env.update(CUDA_VISIBLE_DEVICES='0', FORMA3D_PAINT_GPU='1')
+# Smart Mesh (quad remeshing): a small standalone package, no dependencies changed
+subprocess.run(['pip', 'install', '-q', '--no-deps', 'pynanoinstantmeshes'])
 subprocess.run(['pkill', '-f', '[u]vicorn server:app'])
 time.sleep(3)
 server = subprocess.Popen(['python', '-u', '-m', 'uvicorn', 'server:app', '--host', '0.0.0.0', '--port', '8000',

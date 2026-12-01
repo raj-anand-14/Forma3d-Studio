@@ -192,6 +192,9 @@ def fixed_kernels():
     print(f"[pixal3d] T4: fixed kernel configs ({n_tile} tiled, {n_split} split-K)", flush=True)
 
 
+LAST = {}
+
+
 def main(jobs_path):
     faulthandler.register(signal.SIGUSR1, all_threads=True)
     import torch
@@ -236,6 +239,12 @@ def main(jobs_path):
             if not native_bf16 and model_path == PX3D.MODEL_PATH:
                 upcast_on_gpu(pipe)
             trace_stages(pipe)
+            real_run = pipe.run
+
+            def run(*a, **kw):  # remember the camera Pixal3D used, for pasting the photo on afterwards
+                LAST["camera"] = dict(kw.get("camera_params") or (a[1] if len(a) > 1 else {}))
+                return real_run(*a, **kw)
+            pipe.run = run
             cache[key] = pipe
         return cache[key]
     PX3D.init_pipeline = init_pipeline
@@ -260,6 +269,21 @@ def main(jobs_path):
         PX3D.run_inference(image_path=job["image"], output_path=job["out"], seed=int(job.get("seed", 42)),
                            model_path=model_path, low_vram=True, resolution=int(job.get("resolution", 1024)))
         torch.cuda.empty_cache()
+        if job.get("photo", True) and LAST.get("camera"):
+            try:  # the real photo on every camera-facing surface (faces, hands, print)
+                from photo_bake import bake
+                cam = {k: float(v) for k, v in LAST["camera"].items() if k in ("camera_angle_x", "distance", "mesh_scale")}
+                bake(job["out"], job["image"], cam, job["out"], log=lambda m: print(m, flush=True))
+            except Exception as e:
+                print("[photo] skipped:", repr(e), flush=True)
+            torch.cuda.empty_cache()
+        if job.get("labels") and LAST.get("camera"):
+            try:  # one part per person
+                from photo_bake import split_parts
+                cam = {k: float(v) for k, v in LAST["camera"].items() if k in ("camera_angle_x", "distance", "mesh_scale")}
+                split_parts(job["out"], job["image"], job["labels"], cam, job["out"], log=lambda m: print(m, flush=True))
+            except Exception as e:
+                print("[parts] skipped:", repr(e), flush=True)
         try:  # colour check: how saturated the photo and the baked texture are (99th percentile, 0-255)
             import numpy as np
             import trimesh
