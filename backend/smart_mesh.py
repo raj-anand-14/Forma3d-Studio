@@ -75,7 +75,8 @@ def smart_mesh(glb_in, glb_out, obj_out, target_faces=6000, log=print):
     base = 1
     n_quads = 0
     for node, g in parts:
-        share = max(300, int(target_faces * len(g.faces) / total))
+        # Instant Meshes' count is in vertices and comes out at ~2.2 quads per target: aim for half
+        share = max(200, int(0.45 * target_faces * len(g.faces) / total))
         V, Q = _remesh(PyNIM, g, share, log)
         order = np.empty((len(Q) * 2, 3), np.int64)
         order[0::2], order[1::2] = Q[:, [0, 1, 2]], Q[:, [0, 2, 3]]  # keep each quad's two triangles together
