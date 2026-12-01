@@ -75,6 +75,10 @@ def upcast_on_gpu(pipe):
             return out
 
         def cpu(_m=m, _cpu=real_cpu):
+            if LAST.get("drop"):  # last job: each flow model runs once, so free it instead of keeping it
+                out = _m.to("meta")
+                torch.cuda.empty_cache()
+                return out
             _m.convert_to(torch.bfloat16)
             return _cpu()
         m.to, m.cpu = to, cpu
@@ -259,6 +263,7 @@ def main(jobs_path):
     for k, job in enumerate(jobs):
         t0 = time.time()
         print(f"[pixal3d] generating {k + 1}/{len(jobs)}", flush=True)
+        LAST["drop"] = k == len(jobs) - 1
 
         def to_glb(*a, **kw):  # the face count and texture size the studio asked for
             kw["decimation_target"] = int(job.get("faces", 1_000_000))

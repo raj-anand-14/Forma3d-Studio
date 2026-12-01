@@ -348,6 +348,11 @@ class HunyuanEngine:
     def _free():
         import gc
         gc.collect()
+        try:  # hand freed memory back to the system, so a Pixal3D worker started next has room
+            import ctypes
+            ctypes.CDLL("libc.so.6").malloc_trim(0)
+        except Exception:
+            pass
         try:
             import torch
             if torch.cuda.is_available():
@@ -613,6 +618,8 @@ class HunyuanEngine:
                     from group import split_people
                     progress(22, "Finding the people for parts")
                     masks = split_people(image, max_people=6, hints=hints or ())
+                    import group as _g
+                    _g._SAM = _g._MODEL = None  # free the person models before Pixal3D needs the RAM
                     if len(masks) >= 2:
                         lab = np.zeros(masks[0].shape, np.uint8)
                         for i, m in enumerate(masks):
@@ -621,6 +628,7 @@ class HunyuanEngine:
                         job["labels"] = str(work_dir / "labels.png")
                 except Exception as e:
                     print("[forma3d] parts: person split skipped:", repr(e), flush=True)
+            self._free()
             self._run_pixal([job], work_dir, progress)
             shutil.copyfile(out, output_path)
             progress(94, "Exporting GLB")
