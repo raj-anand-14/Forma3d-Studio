@@ -660,7 +660,7 @@ async function fetchPeople(){
     if (j.labels){ const im = new Image(); await new Promise((ok, no) => { im.onload = ok; im.onerror = no; im.src = j.labels; }); S.peopleLab = im; }
     if (S.peopleSel > Math.max(1, S.peopleN)) S.peopleSel = 1;
     drawPeople(); peopleChips(); syncPeopleRow();
-  }catch(e){ toast('Could not check people: ' + (e.message || e), 8000); }
+  }catch(e){ toast('Could not check people: ' + (e.message || e), 8000); if (/busy/i.test(e.message || '')) $('peopleModal').classList.remove('on'); }
   finally{ $('peopleBusy').hidden = true; }
 }
 function peopleChips(){
@@ -687,7 +687,9 @@ function drawPeople(){
   }
   S.hints.forEach(([i, x, y]) => { g.beginPath(); g.arc(x * k, y * k, Math.max(6, cv.width / 90), 0, 7); g.fillStyle = 'rgb(' + PCOL[(i-1) % 6] + ')'; g.fill(); g.lineWidth = 3; g.strokeStyle = '#fff'; g.stroke(); });
 }
-$('peopleBtn').addEventListener('click', () => { $('peopleModal').classList.add('on'); drawPeople(); peopleChips(); fetchPeople(); });
+$('peopleBtn').addEventListener('click', () => {
+  if (S.busy) return toast('Your GPU is busy making a model. Check people when it has finished.', 6000);
+  $('peopleModal').classList.add('on'); drawPeople(); peopleChips(); fetchPeople(); });
 $('peopleCv').addEventListener('click', e => {
   if (!S.img || $('peopleBusy').hidden === false) return;
   const r = e.currentTarget.getBoundingClientRect();
@@ -1108,12 +1110,27 @@ async function generateApi(o){
   const {job_id} = await r.json();
   return await pollJob(job_id);
 }
+function resumeAsk(text){ // nothing starts on its own: the user chooses
+  return new Promise(res => {
+    const t = $('toast'); t.innerHTML = '';
+    const msg = document.createElement('span'); msg.textContent = text + ' ';
+    const yes = document.createElement('button'), no = document.createElement('button');
+    yes.textContent = 'Show it'; no.textContent = 'Dismiss'; [yes, no].forEach(b => { b.type = 'button'; b.className = 'mini'; b.style.marginLeft = '8px'; });
+    clearTimeout(tt); t.append(msg, yes, no); t.style.display = 'block';
+    const done = v => { t.style.display = 'none'; t.textContent = ''; res(v); };
+    yes.onclick = () => done(true); no.onclick = () => done(false);
+  });
+}
 // pick up a job that was still running on the GPU when the page lost contact
 async function resumeJob(){
   let p = null; try{ p = JSON.parse(localStorage.getItem('f3d_job') || 'null'); }catch(_){}
   if (!p || p.api !== API || Date.now() - p.t > 6 * 3600e3 || S.busy) return;
-  try{ const j = await (await fetch(API + '/api/jobs/' + encodeURIComponent(p.id), {cache:'no-store'})).json(); if (!j || !j.status) return; }catch(_){ return; }
-  toast('Picking up the model your GPU was still making…', 6000);
+  let st = null;
+  try{ const j = await (await fetch(API + '/api/jobs/' + encodeURIComponent(p.id), {cache:'no-store'})).json(); st = j && j.status; }catch(_){ return; }
+  if (!['queued', 'running', 'done'].includes(st)){ try{ localStorage.removeItem('f3d_job'); }catch(_){} return; }
+  const want = await resumeAsk(st === 'done' ? 'A model your GPU made while this page was closed is ready.' : 'Your GPU is still making a model you started earlier.');
+  if (!want){ try{ localStorage.removeItem('f3d_job'); }catch(_){} return; }
+  if (S.busy) return;
   S.busy = true; $('go').disabled = true; startCloud(); waitTile(true);
   try{
     const {obj, blob} = await pollJob(p.id);

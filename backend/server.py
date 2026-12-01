@@ -199,6 +199,10 @@ async def people(image: UploadFile = File(...), hints: str = Form(""), max_peopl
     from PIL import Image
     if not hasattr(engine, "people"):
         raise HTTPException(501, f"The {engine.name} engine can't split people")
+    with lock:
+        busy = any(j.get("status") in ("queued", "running") for j in jobs.values())
+    if busy:  # the GPU works on one thing at a time; don't leave the user waiting behind a 20-minute job
+        raise HTTPException(409, "The GPU is busy making a model. Check people when it has finished.")
     data = await _read_limited(image)
     tmp = OUT / f"people_{uuid.uuid4().hex[:8]}.png"
     tmp.write_bytes(data)
