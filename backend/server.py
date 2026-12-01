@@ -251,6 +251,16 @@ async def people(image: UploadFile = File(...), hints: str = Form(""), max_peopl
     return {"people": len(masks), "labels": "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()}
 
 
+@app.get("/api/log")
+def log_tail(lines: int = 80):
+    """The end of the server log (errors and stage timings), for troubleshooting from the studio."""
+    path = Path(os.environ.get("FORMA3D_LOG", "/kaggle/working/server.log"))
+    if not path.exists():
+        raise HTTPException(404, "No log file")
+    text = path.read_text(errors="replace").splitlines()[-max(1, min(lines, 400)):]
+    return {"lines": text}
+
+
 @app.get("/api/jobs/{job_id}")
 def job(job_id: str):
     with lock:

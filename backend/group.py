@@ -99,13 +99,14 @@ def enhance(rgb, alpha=None, log=print):
     images with local contrast (CLAHE on lightness), a gentle gamma and a little sharpening."""
     import cv2
     sel = alpha if alpha is not None and alpha.any() else np.ones(rgb.shape[:2], bool)
+    rgb = np.ascontiguousarray(rgb, dtype=np.uint8)
     lab = cv2.cvtColor(rgb, cv2.COLOR_RGB2LAB)
     L = lab[..., 0][sel].astype(np.float32) / 255
     mean, spread = float(L.mean()), float(np.percentile(L, 95) - np.percentile(L, 5))
     if mean > 0.38 and spread > 0.45:
         return rgb, False
     clahe = cv2.createCLAHE(clipLimit=2.5, tileGridSize=(8, 8))
-    lab[..., 0] = clahe.apply(lab[..., 0])
+    lab[..., 0] = clahe.apply(np.ascontiguousarray(lab[..., 0]))
     out = cv2.cvtColor(lab, cv2.COLOR_LAB2RGB).astype(np.float32) / 255
     if mean < 0.38:
         out = out ** 0.75
