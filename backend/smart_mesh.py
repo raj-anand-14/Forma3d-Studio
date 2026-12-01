@@ -17,9 +17,9 @@ def _colors(src, points):
         return None
     if tex is None or uv is None:
         return None
-    closest, _, tri = trimesh.proximity.closest_point(src, points)
-    bary = trimesh.triangles.points_to_barycentric(src.triangles[tri], closest)
-    puv = (uv[src.faces[tri]] * bary[:, :, None]).sum(1)
+    from scipy.spatial import cKDTree
+    _, vi = cKDTree(src.vertices).query(points, k=1)  # nearest source vertices (dense mesh: close enough)
+    puv = uv[vi]  # the nearest one's UV (averaging UVs across seams would smear)
     img = np.asarray(tex.convert("RGB"))
     h, w = img.shape[:2]
     px = np.clip((puv[:, 0] % 1) * (w - 1), 0, w - 1).astype(int)
