@@ -896,7 +896,7 @@ const PER_MESH = {
 };
 const MODES = [
   ['textured',  'Textured',   'radial-gradient(circle at 35% 30%,#fff,#6b6f78 60%,#2a2c30)', null],
-  ['clay',      'Solid',      'radial-gradient(circle at 35% 30%,#fff,#9aa0a8)', () => new THREE.MeshStandardMaterial({...C, color:0xcfd3d8, roughness:0.75, metalness:0.05})],
+  ['clay',      'Solid',      'radial-gradient(circle at 35% 30%,#fff,#9aa0a8)', () => new THREE.MeshStandardMaterial({...C, color:0x8e949d, roughness:0.8, metalness:0.02})],
   ['normal',    'Normal',     'conic-gradient(#ff7f7f,#7fff7f,#7f7fff,#ff7f7f)', () => new THREE.MeshNormalMaterial(C)],
   ['unlit',     'Unlit',      '#8d939c', 'per'],
   ['toon',      'Cartoon',    'linear-gradient(135deg,#ffb36b 50%,#d9653b 50%)', 'per'],
@@ -1080,6 +1080,9 @@ function showModel(obj){
   model = obj;
   // a file without normals renders pitch black under the lights: work them out from the faces
   obj.traverse(o => { if (o.isMesh && o.geometry && !o.geometry.attributes.normal) o.geometry.computeVertexNormals(); });
+  // an untextured, uncoloured mesh (Smart Mesh) arrives pure white and blows out: show it as soft grey clay so the form reads
+  obj.traverse(o => { if (!o.isMesh) return; (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => {
+    if (m && m.isMeshStandardMaterial && !m.map && !m.vertexColors && m.color && m.color.r > 0.9 && m.color.g > 0.9 && m.color.b > 0.9){ m.color.set(0x3f444c); m.roughness = 0.85; m.metalness = 0; } }); });
   // normalise once: fit into ~1 unit, sit on the floor
   if (!obj.userData.normalised){
     const box = new THREE.Box3().setFromObject(obj);
