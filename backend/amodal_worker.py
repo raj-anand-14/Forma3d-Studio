@@ -25,10 +25,12 @@ def main(job_file):
     n = len(masks)
     rgba = np.asarray(image)
 
+    from group import enhance
+    rgb_enh, _ = enhance(rgba[..., :3].copy(), rgba[..., 3] > 127, log=lambda *a: None)
     crops = []
     for m in masks:
         x0, y0, x1, y1 = _bbox(m)
-        crops.append(Image.fromarray(np.dstack([rgba[..., :3], m * 255]).astype(np.uint8)).crop((x0, y0, x1 + 1, y1 + 1)))
+        crops.append(Image.fromarray(np.dstack([rgb_enh, m * 255]).astype(np.uint8)).crop((x0, y0, x1 + 1, y1 + 1)))
     t = time.time()
     try:
         who = classify_people(crops)

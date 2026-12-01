@@ -159,6 +159,7 @@ async def generate(
     texture_8k: bool = Form(False),
     topology: str = Form("triangle"),
     smart_faces: int = Form(6000),
+    people_labels: UploadFile | None = File(None),
 ):
     if mode not in ("individual", "group"):
         raise HTTPException(400, "mode must be 'individual' or 'group'")
@@ -195,6 +196,11 @@ async def generate(
     h = _hints(hints)
     if h:
         params["hints"] = h
+    if people_labels is not None and people_labels.filename:
+        # the split the user checked (and fixed) in "Check people": build exactly that, don't guess again
+        lab_path = job_dir / "people_labels.png"
+        lab_path.write_bytes(await _read_limited(people_labels))
+        params["people_labels"] = lab_path
     params["opts"] = {"parts": parts, "tex8k": texture_8k, "smart": topology == "quad",
                       "smart_faces": max(500, min(50_000, smart_faces))}
     with lock:

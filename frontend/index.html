@@ -681,12 +681,12 @@ const drop = $('drop');
 ['dragleave','drop'].forEach(ev => drop.addEventListener(ev, e => {e.preventDefault(); drop.classList.remove('over');}));
 drop.addEventListener('drop', e => { const f = e.dataTransfer.files[0]; if (f) setFile(f); });
 $('file').addEventListener('change', e => { const f = e.target.files[0]; if (f) setFile(f); });
-$('clear').addEventListener('click', e => { e.preventDefault(); S.file = null; S.img = null; S.hints = []; S.peopleN = null; setTimeout(syncPeopleRow); $('preview').hidden = true; $('dropTxt').hidden = false; $('clear').style.display = 'none'; $('file').value=''; $('go').disabled = true; });
+$('clear').addEventListener('click', e => { e.preventDefault(); S.file = null; S.img = null; S.hints = []; S.peopleN = null; S.peopleLabUrl = null; setTimeout(syncPeopleRow); $('preview').hidden = true; $('dropTxt').hidden = false; $('clear').style.display = 'none'; $('file').value=''; $('go').disabled = true; });
 
 function setFile(f){
   if (!/^image\/(png|jpeg|webp)$/.test(f.type)) return toast('Please choose a PNG, JPG or WEBP image.');
   if (f.size > 20*1024*1024) return toast('That image is over 20 MB.');
-  S.file = f; S.hints = []; S.peopleN = null; syncPeopleRow();
+  S.file = f; S.hints = []; S.peopleN = null; S.peopleLabUrl = null; syncPeopleRow();
   const url = URL.createObjectURL(f);
   const im = new Image();
   im.onload = () => { S.img = im; syncPeopleRow(); $('preview').src = url; $('preview').hidden = false; $('dropTxt').hidden = true; $('clear').style.display = 'grid'; syncRef(); if (document.querySelector('[data-panel=image].on')) syncImageTool(); $('go').disabled = S.busy && !S.gen; };
@@ -709,7 +709,7 @@ async function fetchPeople(){
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
     const j = await r.json();
     S.peopleN = j.people;
-    S.peopleLab = null;
+    S.peopleLab = null; S.peopleLabUrl = j.people >= 2 ? j.labels : null;
     if (j.labels){ const im = new Image(); await new Promise((ok, no) => { im.onload = ok; im.onerror = no; im.src = j.labels; }); S.peopleLab = im; }
     if (S.peopleSel > Math.max(1, S.peopleN)) S.peopleSel = 1;
     drawPeople(); peopleChips(); syncPeopleRow();
@@ -1168,6 +1168,7 @@ async function generateApi(o){
   fd.append('texture', o.texture); fd.append('seed', o.seed); fd.append('max_objects', o.maxObjects);
   const mask = $('maskFile').files[0]; if (o.mode === 'group' && mask) fd.append('mask', mask);
   if (S.hints && S.hints.length) fd.append('hints', JSON.stringify(S.hints));
+  if (S.peopleLabUrl) fd.append('people_labels', await (await fetch(S.peopleLabUrl)).blob(), 'people.png'); // build exactly the split shown in Check people
   if (!S.smart && !$('gpuModelRow').hidden && $('gpuModel').value === 'pixal3d' && o.mode !== 'multi') fd.append('model', 'pixal3d');
   if (o.mode === 'multi' && S.mv.back) fd.append('back', S.mv.back.file);
   fd.append('parts', $('partsOn').checked); fd.append('texture_8k', $('tex8k').checked);

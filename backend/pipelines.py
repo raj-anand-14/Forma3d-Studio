@@ -271,6 +271,24 @@ class HunyuanEngine:
             return "8192"
         return os.environ.get("FORMA3D_TEX_SIZE_HUGE", "4096") if huge else None
 
+    @staticmethod
+    def _approved_people(path, image):
+        """Masks from the people map the user approved in the studio (pixel value k = person k), or None."""
+        if not path:
+            return None
+        try:
+            lab = np.asarray(Image.open(path).convert("L"))
+            if lab.shape != (image.size[1], image.size[0]):
+                lab = np.asarray(Image.open(path).convert("L").resize(image.size, Image.NEAREST))
+            alpha = np.asarray(image.convert("RGBA"))[..., 3] > 127
+            masks = [(lab == k) & alpha for k in range(1, int(lab.max()) + 1)]
+            masks = [m for m in masks if m.sum() > 0.02 * alpha.sum()]
+            print(f"[forma3d] using the people split checked in the studio: {len(masks)} people", flush=True)
+            return masks if len(masks) >= 2 else []
+        except Exception as e:
+            print("[forma3d] could not use the checked people split:", repr(e), flush=True)
+            return None
+
     def _complete_people(self, image, masks, seed, work_dir, progress):
         """Who each person is and their hidden body drawn in (amodal_worker.py, own process / GPU).
         Returns [(completed RGBA, visible RGBA, full mask)] per person, or None (then: geometric guess)."""
@@ -397,7 +415,7 @@ class HunyuanEngine:
         except Exception:
             pass
 
-    def generate(self, *, image_path, back_path=None, mode, faces, texture, seed, max_objects, mask_path, work_dir, output_path, progress, hints=(), model=None):
+    def generate(self, *, image_path, back_path=None, mode, faces, texture, seed, max_objects, mask_path, work_dir, output_path, progress, hints=(), model=None, people_labels=None):
         import torch
         from hy3dgen.shapegen import DegenerateFaceRemover, FaceReducer, FloaterRemover
 
@@ -425,7 +443,9 @@ class HunyuanEngine:
             try:
                 progress(25, "Looking for people")
                 from group import split_people
-                people = split_people(image, max_people=max(2, min(int(max_objects or 4), 6)), hints=hints or ())
+                people = self._approved_people(people_labels, image)
+                if people is None:
+                    people = split_people(image, max_people=max(2, min(int(max_objects or 4), 6)), hints=hints or ())
             except Exception as e:  # detector missing / failed: build the whole image as one model
                 print("[forma3d] person split skipped:", repr(e), flush=True)
             if len(people) >= 2:

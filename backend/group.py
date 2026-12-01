@@ -94,7 +94,28 @@ def _sam_refine(rgb, boxes, coarse, device, k=6, hints=()):
     return prob * gate
 
 
-def split_people(rgba, max_people=4, min_score=0.6, min_area=0.04, device=None, hints=()):
+def enhance(rgb, alpha=None, log=print):
+    """A clearer copy of a dull photo for the people finder (not for the model's colours): lift dark or flat
+    images with local contrast (CLAHE on lightness), a gentle gamma and a little sharpening."""
+    import cv2
+    sel = alpha if alpha is not None and alpha.any() else np.ones(rgb.shape[:2], bool)
+    lab = cv2.cvtColor(rgb, cv2.COLOR_RGB2LAB)
+    L = lab[..., 0][sel].astype(np.float32) / 255
+    mean, spread = float(L.mean()), float(np.percentile(L, 95) - np.percentile(L, 5))
+    if mean > 0.38 and spread > 0.45:
+        return rgb, False
+    clahe = cv2.createCLAHE(clipLimit=2.5, tileGridSize=(8, 8))
+    lab[..., 0] = clahe.apply(lab[..., 0])
+    out = cv2.cvtColor(lab, cv2.COLOR_LAB2RGB).astype(np.float32) / 255
+    if mean < 0.38:
+        out = out ** 0.75
+    blur = cv2.GaussianBlur(out, (0, 0), 2.0)
+    out = np.clip(out + 0.6 * (out - blur), 0, 1)
+    log(f"[group] photo was dull (brightness {mean:.2f}, contrast {spread:.2f}): enhanced for finding people")
+    return (out * 255).astype(np.uint8), True
+
+
+def split_people( max_people=4, min_score=0.6, min_area=0.04, device=None, hints=()):
     """Return a list of person masks (bool HxW, largest first) that tile the subject's alpha, or [] if the
     image holds fewer than two people. Each subject pixel goes to the person with the highest mask score.
     hints: user clicks (person number in largest-first order, x, y) saying "this pixel belongs to that person"."""
@@ -104,6 +125,8 @@ def split_people(rgba, max_people=4, min_score=0.6, min_area=0.04, device=None, 
     arr = np.asarray(rgba)
     alpha = arr[..., 3] > 127
     rgb = np.where(alpha[..., None], arr[..., :3], 255).astype(np.uint8)
+    rgb, _ = enhance(rgb, alpha)
+    rgb = np.where(alpha[..., None], rgb, 255).astype(np.uint8)
     with torch.inference_mode():
         x = torch.from_numpy(rgb).permute(2, 0, 1).float().div(255).to(device)
         out = _detector(device)([x])[0]
