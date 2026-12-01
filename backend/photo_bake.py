@@ -40,6 +40,66 @@ def _project(Vb, cam, S):
     return x, y, -z, pc[:, :3], w2c[:3, :3]
 
 
+def _signed_perms():
+    import itertools
+    for perm in itertools.permutations(range(3)):
+        for signs in itertools.product((1, -1), repeat=3):
+            M = np.zeros((3, 3))
+            for r, (c, sg) in enumerate(zip(perm, signs)):
+                M[r, c] = sg
+            yield M
+
+
+def align(V, N, Fc, cam, S, target, glctx, log=print):
+    """Find how the exported model sits in Pixal3D's camera frame: try all 48 axis orientations, keep the
+    one whose silhouette best matches the photo's, then fix any leftover shift/scale in image space.
+    Returns dict(x, y, d, pc, Nc, rast, clip, iou) or None."""
+    import nvdiffrast.torch as dr
+    dev = "cuda"
+    tri = torch.from_numpy(Fc).to(dev)
+    tgt = torch.from_numpy(target).to(dev)
+
+    def raster(x, y, d):
+        d0, d1 = d.min(), d.max()
+        clip = np.c_[x / S * 2 - 1, y / S * 2 - 1, (d - d0) / (d1 - d0 + 1e-9) * 2 - 1, np.ones(len(x))].astype(np.float32)
+        rast, _ = dr.rasterize(glctx, torch.from_numpy(clip).to(dev)[None], tri, resolution=[S, S])
+        cover = rast[0, :, :, 3] > 0
+        iou = float((cover & tgt).sum() / ((cover | tgt).sum() + 1))
+        return rast, clip, cover, iou
+    best = None
+    # quick pass on a coarse silhouette check with vertices only (cheap), then rasterize the top few
+    cands = []
+    ty, tx = np.nonzero(target)
+    for M in _signed_perms():
+        x, y, d, pc, Rc = _project(V @ M.T, cam, S)
+        if not (np.isfinite(x).all() and (d > 0).all()):
+            continue
+        ix, iy = np.clip(x.astype(int), 0, S - 1), np.clip(y.astype(int), 0, S - 1)
+        inside = target[iy[::50], ix[::50]].mean()
+        cands.append((inside, M))
+    cands.sort(key=lambda c: -c[0])
+    for _, M in cands[:8]:
+        x, y, d, pc, Rc = _project(V @ M.T, cam, S)
+        rast, clip, cover, iou = raster(x, y, d)
+        # leftover shift / scale: match the silhouettes' bounding boxes
+        cy, cx = torch.nonzero(cover, as_tuple=True)
+        if len(cx):
+            cx, cy = cx.float().cpu().numpy(), cy.float().cpu().numpy()
+            sx = (tx.max() - tx.min()) / max(1, cx.max() - cx.min())
+            sy = (ty.max() - ty.min()) / max(1, cy.max() - cy.min())
+            k = (sx + sy) / 2
+            x2 = (x - cx.min()) * k + tx.min()
+            y2 = (y - cy.min()) * k + ty.min()
+            r2, c2, cov2, iou2 = raster(x2, y2, d)
+            if iou2 > iou:
+                x, y, rast, clip, iou = x2, y2, r2, c2, iou2
+        if best is None or iou > best["iou"]:
+            best = dict(x=x, y=y, d=d, pc=pc, Nc=(N @ M.T) @ Rc.T, rast=rast, clip=clip, iou=iou, M=M)
+    if best:
+        log(f"[align] model/photo overlap {best['iou']:.2f} (axes {best['M'].astype(int).tolist()})")
+    return best
+
+
 def bake(glb_path, image_path, cam, out_path, log=print, strength=1.0):
     import nvdiffrast.torch as dr
     dev = "cuda"
@@ -60,25 +120,11 @@ def bake(glb_path, image_path, cam, out_path, log=print, strength=1.0):
     tri = torch.from_numpy(Fc).to(dev)
     alpha_t = torch.from_numpy(photo[:, :, 3]).to(dev)
 
-    # pick the frame that lines the model up with the photo (silhouette overlap), in case a frame differs
-    best = None
-    for label, M in (("pixal", GRID_ROT @ GLB_ROT), ("no-glb-rot", GRID_ROT), ("flip-x", GRID_ROT @ GLB_ROT @ np.diag([-1, 1, 1]))):
-        Vb, Nb = V @ M.T, N @ M.T
-        x, y, d, pc, Rc = _project(Vb, cam, S)
-        d0, d1 = d.min(), d.max()
-        clip = np.c_[x / S * 2 - 1, y / S * 2 - 1, (d - d0) / (d1 - d0 + 1e-9) * 2 - 1, np.ones(len(x))]
-        clip_t = torch.from_numpy(clip.astype(np.float32)).to(dev)[None]
-        rast, _ = dr.rasterize(glctx, clip_t, tri, resolution=[S, S])
-        cover = rast[0, :, :, 3] > 0
-        iou = float((cover & (alpha_t > 0.5)).sum() / ((cover | (alpha_t > 0.5)).sum() + 1))
-        if best is None or iou > best[0]:
-            best = (iou, label, x, y, d, pc, Nb @ Rc.T, rast, clip)
-    iou, label, x, y, d, pc, Nc, rast_img, clip = best
-    log(f"[photo] model/photo overlap {iou:.2f} ({label})")
-    if iou < 0.6:
+    a = align(V, N, Fc, cam, S, photo[:, :, 3] > 0.5, glctx, log)
+    if a is None or a["iou"] < 0.75:
         log("[photo] the model does not line up with the photo: keeping the generated texture")
         return False
-
+    x, y, d, pc, Nc, rast_img, clip = a["x"], a["y"], a["d"], a["pc"], a["Nc"], a["rast"], a["clip"]
     zbuf = rast_img[0, :, :, 2]  # depth (NDC) of the front-most surface per photo pixel
     hit = (rast_img[0, :, :, 3] > 0).float()
     # per-vertex attributes to interpolate in texture space
@@ -143,19 +189,13 @@ def split_parts(glb_path, image_path, labels_path, cam, out_path, log=print):
     n_people = int(lab.max())
     if n_people < 2:
         return False
-    best = None
-    for M in (GRID_ROT @ GLB_ROT, GRID_ROT, GRID_ROT @ GLB_ROT @ np.diag([-1, 1, 1])):
-        x, y, d, pc, Rc = _project(V @ M.T, cam, S)
-        d0, d1 = d.min(), d.max()
-        clip = np.c_[x / S * 2 - 1, y / S * 2 - 1, (d - d0) / (d1 - d0 + 1e-9) * 2 - 1, np.ones(len(x))].astype(np.float32)
-        glctx = dr.RasterizeCudaContext()
-        rast, _ = dr.rasterize(glctx, torch.from_numpy(clip).to(dev)[None], torch.from_numpy(Fc).to(dev), resolution=[S, S])
-        tid = rast[0, :, :, 3].long().cpu().numpy()  # triangle id + 1 seen at each pixel
-        cover = tid > 0
-        iou = (cover & (lab > 0)).sum() / ((cover | (lab > 0)).sum() + 1)
-        if best is None or iou > best[0]:
-            best = (iou, tid)
-    iou, tid = best
+    glctx = dr.RasterizeCudaContext()
+    a = align(V, np.asarray(g.vertex_normals), Fc, cam, S, lab > 0, glctx, log)
+    if a is None or a["iou"] < 0.75:
+        log("[parts] the model does not line up with the photo: one part")
+        return False
+    iou = a["iou"]
+    tid = a["rast"][0, :, :, 3].long().cpu().numpy()
     face_lab = np.zeros(len(Fc), np.int32)
     seen = tid > 0
     # majority label per visible face
