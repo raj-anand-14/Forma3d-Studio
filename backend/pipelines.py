@@ -507,6 +507,28 @@ class HunyuanEngine:
         ok = os.path.exists(os.path.join(px, "env", "bin", "python")) and os.path.exists(os.path.join(px, "Pixal3D", "inference.py"))
         return px if ok else None
 
+    _px_deps_ok = False
+
+    def _pixal_deps(self, px, progress):
+        """Pixal3D's environment needs huggingface_hub < 1.0 (transformers 4.x); a later pip install can
+        pull in 2.x and break every run with an ImportError. Check once per server start and repair."""
+        import subprocess
+        if HunyuanEngine._px_deps_ok:
+            return
+        py = os.path.join(px, "env", "bin", "python")
+        env = dict(os.environ)
+        env.pop("PYTHONPATH", None)
+        ver = subprocess.run([py, "-c", "import huggingface_hub as h;print(h.__version__)"],
+                             capture_output=True, text=True, env=env).stdout.strip()
+        if not ver or int(ver.split(".")[0]) >= 1:
+            progress(21, "Repairing Pixal3D's packages (one time)")
+            print(f"[forma3d] Pixal3D has huggingface_hub {ver or '?'}: installing <1.0", flush=True)
+            r = subprocess.run([py, "-m", "pip", "install", "-q", "huggingface_hub>=0.34,<1.0"],
+                               capture_output=True, text=True, env=env)
+            if r.returncode != 0:
+                raise RuntimeError("Could not repair Pixal3D's packages: " + (r.stderr or r.stdout)[-300:])
+        HunyuanEngine._px_deps_ok = True
+
     def _run_pixal(self, jobs, work_dir, progress):
         import json
         import subprocess
@@ -514,6 +536,7 @@ class HunyuanEngine:
         if not px:
             raise RuntimeError("Pixal3D is not installed on this GPU server (run kaggle/pixal3d_setup.sh)")
         (work_dir / "pixal_jobs.json").write_text(json.dumps(jobs))
+        self._pixal_deps(px, progress)
         env = dict(os.environ, PX_DIR=px)
         env.pop("PYTHONPATH", None)  # Hunyuan's packages must not shadow Pixal3D's
         gpu = os.environ.get("FORMA3D_PAINT_GPU")
