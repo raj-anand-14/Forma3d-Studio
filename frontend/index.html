@@ -234,6 +234,7 @@ textarea{font:inherit;font-size:14px;color:var(--ink);background:rgba(0,0,0,.3);
 .xform span{font-size:12px;color:var(--mute)}.xform input{width:100%;min-width:0;padding:5px 6px;font-size:12px}
 .strip button[aria-pressed=true]{color:var(--gen)}
 .empty svg{display:none}.empty>div{margin-top:46vh}
+.genlabel{bottom:150px!important}
 
 /* floating rounded panels on a darker stage (Forma3D look) */
 @media (min-width:1001px){
@@ -320,7 +321,7 @@ textarea{font:inherit;font-size:14px;color:var(--ink);background:rgba(0,0,0,.3);
       <div class="sec gpuonly" hidden>AI Model</div>
       <div class="amodel" id="gpuModelRow" hidden>
         <span class="ico"><svg class="i" viewBox="0 0 24 24"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9z"/><path d="m4 7.5 8 4.5 8-4.5M12 12v9"/></svg></span>
-        <span><b id="amName">Pixal3D<span class="newtag">New</span></b><small id="amSub">Pixel-aligned · true 3D fidelity</small></span>
+        <span><b id="amName">Pixal3D<span class="newtag">New</span></b><small id="amSub">Pixel-aligned · ~20 min</small></span>
         <select id="gpuModel" class="mini" aria-label="AI model"><option value="pixal3d">Pixal3D</option><option value="hunyuan">Hunyuan3D-2</option></select>
       </div>
       <details class="box"><summary>AI engine</summary>
@@ -1149,7 +1150,7 @@ document.addEventListener('change', e => { if (e.target && e.target.id === 'gpuM
 function syncModelCard(){
   const px = $('gpuModel').value === 'pixal3d';
   $('amName').innerHTML = px ? 'Pixal3D<span class="newtag">New</span>' : 'Hunyuan3D-2';
-  $('amSub').textContent = px ? 'Pixel-aligned · true 3D fidelity · ~20 min' : 'Fast · 2–6 min · per-person groups';
+  $('amSub').textContent = px ? 'Pixel-aligned · ~20 min' : 'Fast · 2–6 min';
 }
 function useServer(j){
   S.api = true;
@@ -1767,13 +1768,13 @@ function cloudTick(now){
     const lr = ray.ray.clone().applyMatrix4(inv);
     if (lr.intersectPlane(plane, hit)){ mx = hit.x; my = hit.y; mz = hit.z; }
   }
-  const R = 0.16, R2 = R * R;
+  const R = 0.24, R2 = R * R;
   for (let i = 0; i < PN*3; i += 3){
     const n = Math.sin(t*2.1 + i*0.013) * 0.006 + Math.sin(t*1.3 + i*0.007) * 0.005;
     let x = pStart[i] + (pBase[i] - pStart[i]) * e + n, y = pStart[i+1] + (pBase[i+1] - pStart[i+1]) * e + n, z = pStart[i+2] + (pBase[i+2] - pStart[i+2]) * e - n;
     const dx = x - mx, dy = y - my, d2 = dx*dx + dy*dy;
     let tx = 0, ty = 0, tz = 0;
-    if (d2 < R2){ const d = Math.sqrt(d2) + 1e-4, f = (1 - d / R) * 0.12; tx = dx / d * f; ty = dy / d * f; tz = f * 0.8 * Math.sign(z - mz || 1); }
+    if (d2 < R2){ const d = Math.sqrt(d2) + 1e-4, f = (1 - d / R) * 0.22; tx = dx / d * f; ty = dy / d * f; tz = f * 0.8 * Math.sign(z - mz || 1); }
     pOff[i] += (tx - pOff[i]) * 0.18; pOff[i+1] += (ty - pOff[i+1]) * 0.18; pOff[i+2] += (tz - pOff[i+2]) * 0.18;
     pPos[i] = x + pOff[i]; pPos[i+1] = y + pOff[i+1]; pPos[i+2] = z + pOff[i+2];
   }
@@ -1796,12 +1797,12 @@ function stopCloud(){ cloud.visible = false; $('genLabel').style.display = 'none
 /* ---- idle: the Forma3D mark in 3D (three faces of an isometric cube, wire triangles on top) ---- */
 const logo3d = new THREE.Group(); scene.add(logo3d);
 (function buildLogo(){
-  const faceMat = c => new THREE.MeshStandardMaterial({color:c, roughness:0.45, metalness:0.1, transparent:true, opacity:0.92});
-  const wire = new THREE.LineBasicMaterial({color:0xffffff, transparent:true, opacity:0.55});
+  const faceMat = c => { const m = new THREE.MeshBasicMaterial({color:new THREE.Color(c).convertSRGBToLinear()}); m.toneMapped = false; return m; };
+  const wire = new THREE.LineBasicMaterial({color:0xffffff, transparent:true, opacity:0.35});
   const R = 0.42, gap = 0.035, depth = 0.08;
   const P = k => new THREE.Vector2(Math.cos(Math.PI/2 + k*Math.PI/3) * R, Math.sin(Math.PI/2 + k*Math.PI/3) * R);
   const C = new THREE.Vector2(0, 0);
-  [[0, 1, 2, 0xff7a45], [2, 3, 4, 0xff5a2b], [4, 5, 0, 0xe2461f]].forEach(([a, b, c, col]) => {
+  [[0, 1, 2, 0xff7d4d], [2, 3, 4, 0xe2501f], [4, 5, 0, 0xb83a14]].forEach(([a, b, c, col]) => {
     const pts = [C, P(a), P(b), P(c)];
     const mid = pts.reduce((m, p) => m.add(p.clone()), new THREE.Vector2()).multiplyScalar(1 / 4);
     const shrink = pts.map(p => p.clone().sub(mid).multiplyScalar(1 - gap / R * 1.6).add(mid));
@@ -1811,14 +1812,14 @@ const logo3d = new THREE.Group(); scene.add(logo3d);
     const m = new THREE.Mesh(geo, faceMat(col)); logo3d.add(m);
     logo3d.add(new THREE.LineSegments(new THREE.WireframeGeometry(geo), wire));
   });
-  logo3d.position.set(0, 0.8, 0); logo3d.scale.setScalar(1.25);
+  logo3d.position.set(0, 0.85, 0); logo3d.scale.setScalar(0.8);
 })();
 function logoTick(now){
   logo3d.visible = !model && !cloud.visible;
   if (!logo3d.visible) return;
   const t = now / 1000;
   logo3d.rotation.y = Math.sin(t * 0.55) * 0.6; logo3d.rotation.x = Math.sin(t * 0.37) * 0.15;
-  logo3d.position.y = 0.8 + Math.sin(t * 1.1) * 0.03;
+  logo3d.position.y = 0.85 + Math.sin(t * 1.1) * 0.03;
 }
 
 /* ================= assets (saved in IndexedDB) ================= */
