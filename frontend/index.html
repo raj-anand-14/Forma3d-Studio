@@ -1795,7 +1795,7 @@ function render(){
 /* ================= generating point cloud ================= */
 /* While a model is generating, the photo's silhouette is rebuilt as a cloud of points that gathers,
    breathes and pushes away from the mouse (hover over it). When idle, a 3D Forma3D mark turns slowly. */
-const PN = 14000, pGeo = new THREE.BufferGeometry(), pBase = new Float32Array(PN*3), pStart = new Float32Array(PN*3),
+const PN = 64000, pGeo = new THREE.BufferGeometry(), pBase = new Float32Array(PN*3), pStart = new Float32Array(PN*3),
       pPos = new Float32Array(PN*3), pOff = new Float32Array(PN*3), pCol = new Float32Array(PN*3),
       pRnd = Float32Array.from({length: PN}, () => 0.25 + Math.random() * 1.25), pAng = Float32Array.from({length: PN}, () => (Math.random() - 0.5) * 1.6);
 function scatterStart(){
@@ -1839,22 +1839,28 @@ async function imageCloud(src){ // points inside the photo's subject, with a rou
   }
   const pix = []; for (let i = 0; i < W * H; i++) if (inside[i]) pix.push(i);
   if (pix.length < 50) return false;
-  const s2 = 1.5 / H;
+  // frame the subject like Tripo: centred in the stage, about 3/4 of its height, never under the toolbars
+  let x0 = W, x1 = 0, y0 = H, y1 = 0;
+  for (const i of pix){ const x = i % W, y = (i / W) | 0; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  const bw = x1 - x0 + 1, bh = y1 - y0 + 1, s2 = 1.7 / Math.max(bh, bw * 1.1);
+  const tanH = Math.tan(camera.fov * Math.PI / 360), asp = Math.max(0.5, camera.aspect);
+  const dist = Math.max(bh * s2 / (0.68 * 2 * tanH), bw * s2 / (0.76 * asp * 2 * tanH));
+  const cx = ((x0 + x1) / 2 - W / 2) * s2, cy = (H - (y0 + y1) / 2) * s2;
+  controls.target.set(cx, cy - 0.02 * dist, 0); camera.position.set(cx, cy - 0.02 * dist, dist); controls.update();
   for (let n = 0; n < PN; n++){
     const i = pix[(Math.random() * pix.length) | 0], x = i % W, y = (i / W) | 0;
     const th = half[i] * s2 * 0.75, side = Math.random() < 0.62 ? 1 : -1;
     pBase[n*3] = (x + Math.random() - W/2) * s2; pBase[n*3+1] = (H - y + Math.random()) * s2; pBase[n*3+2] = side * th * (0.55 + 0.45 * Math.random());
     const lum = (0.3*d[i*4] + 0.59*d[i*4+1] + 0.11*d[i*4+2]) / 255;
-    const h = 1 - y / H, sh = 0.5 + 0.5 * lum;                       // aurora tint by height, shaded by the photo
-    const c0 = h < 0.5 ? [0.22, 0.88, 0.82] : [0.18, 0.61, 1.0], c1 = h < 0.5 ? [0.18, 0.61, 1.0] : [1.0, 0.48, 0.35], f = h < 0.5 ? h * 2 : (h - 0.5) * 2;
-    for (let q = 0; q < 3; q++) pCol[n*3+q] = (c0[q] + (c1[q] - c0[q]) * f) * sh + 0.25 * lum;
+    const v = Math.min(1, 0.8 + 0.2 * lum);                       // bright white points, shaded by the photo (like Tripo)
+    pCol[n*3] = v * 0.96; pCol[n*3+1] = v * 0.98; pCol[n*3+2] = v;
   }
   return true;
 }
 scatterStart(); logoCloud();
 pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3));
 pGeo.setAttribute('color', new THREE.BufferAttribute(pCol, 3));
-const cloud = new THREE.Points(pGeo, new THREE.PointsMaterial({size:0.011, vertexColors:true, transparent:true, opacity:0.95, depthWrite:false}));
+const cloud = new THREE.Points(pGeo, new THREE.PointsMaterial({size:0.0075, vertexColors:true, transparent:true, opacity:1, depthWrite:false}));
 cloud.visible = false; scene.add(cloud);
 // mouse interaction: points near the cursor are pushed away and spring back
 const ray = new THREE.Raycaster(), mouseNdc = new THREE.Vector2(9, 9), hit = new THREE.Vector3(), plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
@@ -1867,32 +1873,13 @@ function cloudTick(now){
   logoTick(now);
   if (!cloud.visible) return;
   const t = (now - genT0) / 1000, k = Math.min(1, t / 1.8), e = 1 - Math.pow(1 - k, 3);
-  let mx = 1e9, my = 1e9, mz = 1e9;
-  if (mouseOn){
-    ray.setFromCamera(mouseNdc, camera);
-    const inv = new THREE.Matrix4().copy(cloud.matrixWorld).invert();
-    const lr = ray.ray.clone().applyMatrix4(inv);
-    if (lr.intersectPlane(plane, hit)){ mx = hit.x; my = hit.y; mz = hit.z; }
-  }
-  const R = 0.3, R2 = R * R, sig2 = 2 * 0.11 * 0.11, swirl = t * 1.7;
   for (let i = 0; i < PN*3; i += 3){
     const n = Math.sin(t*2.1 + i*0.013) * 0.006 + Math.sin(t*1.3 + i*0.007) * 0.005;
     let x = pStart[i] + (pBase[i] - pStart[i]) * e + n, y = pStart[i+1] + (pBase[i+1] - pStart[i+1]) * e + n, z = pStart[i+2] + (pBase[i+2] - pStart[i+2]) * e - n;
-    const dx = x - mx, dy = y - my, d2 = dx*dx + dy*dy;
-    let tx = 0, ty = 0, tz = 0;
-    if (d2 < R2){
-      // a soft vortex, not a hard wall: each point has its own push and angle, so the gap is a fuzzy scatter
-      const j = i / 3, d = Math.sqrt(d2) + 1e-4, g = Math.exp(-d2 / sig2), f = 0.15 * g * pRnd[j];
-      const a = Math.atan2(dy, dx) + pAng[j] + swirl * g * 0.35, c = Math.cos(a), s = Math.sin(a);
-      tx = c * f + (-dy / d) * f * 0.45; ty = s * f + (dx / d) * f * 0.45;
-      tz = f * (1.2 + pRnd[j]) * (pAng[j] > 0 ? 1 : -1);
-    }
-    const k2 = d2 < R2 ? 0.08 : 0.05;  // ease in and out the same speed whether the cursor is slow or fast
-    pOff[i] += (tx - pOff[i]) * k2; pOff[i+1] += (ty - pOff[i+1]) * k2; pOff[i+2] += (tz - pOff[i+2]) * k2;
-    pPos[i] = x + pOff[i]; pPos[i+1] = y + pOff[i+1]; pPos[i+2] = z + pOff[i+2];
+    pPos[i] = x; pPos[i+1] = y; pPos[i+2] = z;          // the cloud keeps its shape under the cursor
   }
   pGeo.attributes.position.needsUpdate = true;
-  cloud.rotation.y = mouseOn ? cloud.rotation.y * 0.96 : Math.sin(t * 0.5) * 0.45;
+  cloud.rotation.y += ((mouseOn ? 0 : Math.sin(t * 0.5) * 0.3) - cloud.rotation.y) * (mouseOn ? 0.18 : 0.06);   // under the cursor the cloud settles flat onto the photo's outline
   $('genTime').textContent = 'Generating… ' + Math.floor(t) + 's';
 }
 function startCloud(){
@@ -1903,7 +1890,7 @@ function startCloud(){
   cloud.visible = true; logo3d.visible = false;
   if (model) model.visible = false;
   $('empty').style.display = 'none'; $('genLabel').style.display = 'block'; $('stats').style.display = 'none';
-  controls.target.set(0, 0.75, 0); camera.position.set(0, 0.9, 2.6); controls.update();
+  controls.target.set(0, 0.85, 0); camera.position.set(0, 0.85, 2.7); controls.update();
 }
 function stopCloud(){ cloud.visible = false; $('genLabel').style.display = 'none'; if (model) model.visible = true; else $('empty').style.display = ''; }
 
