@@ -272,6 +272,15 @@ def cancel(job_id: str):
     return {"status": "cancelling" if was == "running" else "cancelled"}
 
 
+@app.get("/api/jobs/{job_id}/people/{n}.png")
+def person_preview(job_id: str, n: int):
+    """The picture each person was built from (their hidden parts completed), for the studio to show."""
+    path = OUT / job_id / "people" / f"person{n}_comp.png"
+    if not job_id.isalnum() or not path.exists():
+        raise HTTPException(404, "Not found")
+    return FileResponse(path, media_type="image/png")
+
+
 @app.get("/api/files/{name}")
 def files(name: str):
     path = (OUT / name).resolve()

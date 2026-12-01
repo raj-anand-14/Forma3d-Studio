@@ -267,7 +267,23 @@ def classify_people(crops, device="cuda"):
         inp = proc(text=texts, images=imgs, return_tensors="pt", padding=True).to(device)
         prob = model(**inp).logits_per_image.softmax(-1).cpu().numpy()
     del model
-    return [(WHO[int(p.argmax())], float(p.max())) for p in prob]
+    # decide sex and age group separately (summed over the labels), and only call someone a child or elderly
+    # when CLIP is clearly sure: a wrong "girl" would draw a child's legs on a woman
+    male = np.array([w.endswith(("man", "boy")) for w in WHO])
+    child = np.array([w in ("young boy", "young girl", "toddler", "baby") for w in WHO])
+    old = np.array([w.startswith("elderly") for w in WHO])
+    out = []
+    for p in prob:
+        sex = "man" if p[male].sum() >= p[~male].sum() else "woman"
+        conf = max(p[male].sum(), p[~male].sum())
+        if p[child].sum() > 0.6:
+            who = "baby" if p[WHO.index("baby")] + p[WHO.index("toddler")] > 0.5 else ("young boy" if sex == "man" else "young girl")
+        elif p[old].sum() > 0.5:
+            who = "elderly " + sex
+        else:
+            who = "adult " + sex
+        out.append((who, float(conf)))
+    return out
 
 
 def person_image(rgba, mask, others, inpaint=None, rembg=None, seed=0):
