@@ -16,7 +16,9 @@ fail() { echo "FAIL $1"; FAILED="$FAILED $1"; }
 
 # T4 = compute capability 7.5. Build only for the GPU we have (much faster).
 export TORCH_CUDA_ARCH_LIST="${TORCH_CUDA_ARCH_LIST:-$(python -c 'import torch;c=torch.cuda.get_device_capability(0);print(f"{c[0]}.{c[1]}")' 2>/dev/null || echo 7.5)}"
-export MAX_JOBS=${MAX_JOBS:-4}
+# CUDA compiles take ~3-4 GB RAM per job. Leave room for the GPU server running next to us (Kaggle has
+# 31 GB, and the server needs ~15 GB while painting): 2 jobs unless MAX_JOBS says otherwise.
+export MAX_JOBS=${MAX_JOBS:-2}
 echo "CUDA arch $TORCH_CUDA_ARCH_LIST, $MAX_JOBS build jobs"
 
 step "virtual environment (shares the system PyTorch)"
