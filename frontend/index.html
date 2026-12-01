@@ -2120,7 +2120,7 @@ function emOpen(){
       v.fromBufferAttribute(P, i0).applyMatrix4(M); a.fromBufferAttribute(P, i1).applyMatrix4(M); b.fromBufferAttribute(P, i2).applyMatrix4(M);
       cen[f*3] = (v.x + a.x + b.x) / 3; cen[f*3+1] = (v.y + a.y + b.y) / 3; cen[f*3+2] = (v.z + a.z + b.z) / 3; }
     const group = new THREE.Group(); group.matrixAutoUpdate = false; group.matrix.copy(M); group.matrixWorldNeedsUpdate = true;
-    const solid = new THREE.Mesh(stripped(g), new THREE.MeshLambertMaterial({color:0x7468ee, side:THREE.DoubleSide, polygonOffset:true, polygonOffsetFactor:1, polygonOffsetUnits:1})); group.add(solid);
+    const sg = stripped(g); sg.computeVertexNormals(); const solid = new THREE.Mesh(sg, new THREE.MeshLambertMaterial({color:0x7468ee, side:THREE.DoubleSide, polygonOffset:true, polygonOffsetFactor:1, polygonOffsetUnits:1})); group.add(solid);
     let lines; try{ const q = quadInfo(mesh); lines = new THREE.BufferGeometry(); lines.setAttribute('position', new THREE.BufferAttribute(q.lines, 3)); }catch(e){ lines = new THREE.WireframeGeometry(stripped(g)); }
     group.add(new THREE.LineSegments(lines, new THREE.LineBasicMaterial({color:0xc9c3ff, transparent:true, opacity:0.55})));
     EM.scene.add(group); group.updateMatrixWorld(true); EM.parts.push({mesh, group, cen, F, paired: !!(mesh.userData.pairedQuads || (mesh.parent && mesh.parent.userData.pairedQuads))});
