@@ -286,6 +286,15 @@ def classify_people(crops, device="cuda"):
     return out
 
 
+def occluded(mask, others):
+    """How much of a person's outline runs along someone else (0..1): touching means likely hidden behind them."""
+    if not others:
+        return 0.0
+    occl = np.any(others, axis=0)
+    edge = mask & ~ndimage.binary_erosion(mask, iterations=2)
+    return float((ndimage.binary_dilation(edge, iterations=4) & occl).sum() / max(1, ndimage.binary_dilation(edge, iterations=4).sum()))
+
+
 def person_image(rgba, mask, others, inpaint=None, rembg=None, seed=0):
     """RGBA of one person: visible pixels as in the photo, hidden parts filled (for the shape model).
     With `inpaint` (Inpainter) and `rembg` (RGB -> RGBA cut-out) the hidden body is drawn by a generative
@@ -298,13 +307,21 @@ def person_image(rgba, mask, others, inpaint=None, rembg=None, seed=0):
     guess = amodal_mask(mask, others)
     occl = np.any(others, axis=0) if others else np.zeros_like(mask)
     hidden = guess & ~mask
-    if inpaint is not None and rembg is not None and hidden.sum() > 0.03 * mask.sum():
+    if inpaint is not None and rembg is not None and (hidden.sum() > 0.03 * mask.sum() or occluded(mask, others) > 0.15):
         try:
             ys, xs = np.nonzero(guess)
             h = ys.max() - ys.min() + 1
-            # where the generator may draw: around the guessed outline, but only where someone covered the person
-            region = (ndimage.binary_dilation(guess, iterations=max(3, int(0.08 * h))) & occl) | hidden
+            # where the generator may draw: wherever someone in front covers the area this person's body could
+            # reach (their visible width plus a margin, from their top down to the feet of whoever covers them).
+            # A tight region around the geometric guess left only fragments (a torso with no hips or legs).
+            vx0, vy0, vx1, vy1 = _bbox(mask)
+            vw = vx1 - vx0 + 1
+            reach = np.zeros_like(mask)
+            oy1 = _bbox(occl)[3] if occl.any() else vy1
+            reach[vy0:max(vy1, oy1) + 1, max(0, vx0 - vw // 2):min(W, vx1 + vw // 2 + 1)] = True
+            region = (reach & ndimage.binary_dilation(occl, iterations=3)) | hidden
             region &= ~mask
+            guess = guess | (region & ndimage.binary_dilation(guess, iterations=max(3, int(0.25 * h))))
             x0, y0, x1, y1 = _bbox(guess | region)
             side = int(max(x1 - x0, y1 - y0) * 1.1)
             cx, cy = (x0 + x1) // 2, (y0 + y1) // 2

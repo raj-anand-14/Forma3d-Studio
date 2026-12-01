@@ -14,7 +14,7 @@ import numpy as np
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).parent))
-from group import _bbox, amodal_mask, classify_people, person_image  # noqa: E402
+from group import _bbox, amodal_mask, classify_people, front_order, occluded, person_image  # noqa: E402
 
 
 def main(job_file):
@@ -37,10 +37,16 @@ def main(job_file):
         who = [("person", 0.0)] * n
     print("[amodal] people: " + ", ".join(f"{w} ({c:.0%})" for w, c in who) + f" in {time.time() - t:.0f}s", flush=True)
 
+    order = front_order(list(masks))  # 0 = furthest back: only people in front of someone can hide them
+    front = [[masks[j] for j in range(n) if j != i and order[j] > order[i]] for i in range(n)]
+    print(f"[amodal] back-to-front order {order}", flush=True)
     hidden = []
     for i, m in enumerate(masks):
-        others = [masks[j] for j in range(n) if j != i]
-        hidden.append((amodal_mask(m, others) & ~m).sum() / max(1, m.sum()))
+        others = front[i]
+        if not others:
+            hidden.append(0.0)
+            continue
+        hidden.append(max((amodal_mask(m, others) & ~m).sum() / max(1, m.sum()), 0.2 * occluded(m, others)))
     inp = rembg = None
     if max(hidden) > 0.03:
         t = time.time()
@@ -60,7 +66,7 @@ def main(job_file):
         if inp is not None:
             inp.who = who[i][0] if who[i][1] > 0.25 else "person"
         t = time.time()
-        comp, vis, full = person_image(image, m, [masks[j] for j in range(n) if j != i],
+        comp, vis, full = person_image(image, m, front[i],
                                        inpaint=inp if hidden[i] > 0.03 else None, rembg=rembg, seed=job.get("seed", 0) + i)
         comp.save(out / f"person{i + 1}_comp.png")
         vis.save(out / f"person{i + 1}_vis.png")
