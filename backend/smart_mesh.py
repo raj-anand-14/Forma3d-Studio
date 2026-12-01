@@ -27,6 +27,37 @@ def _colors(src, points):
     return img[py, px]
 
 
+def _clean(g, max_faces=150_000):
+    """A light, welded copy for the remesher: Instant Meshes fails on ~1M-face meshes with UV seams."""
+    m = trimesh.Trimesh(g.vertices, g.faces, process=True)  # welds the duplicate seam vertices
+    m.update_faces(m.nondegenerate_faces())
+    m.remove_unreferenced_vertices()
+    if len(m.faces) > max_faces:
+        try:
+            import fast_simplification
+            v, f = fast_simplification.simplify(np.asarray(m.vertices, np.float32), np.asarray(m.faces, np.int32),
+                                                target_reduction=1 - max_faces / len(m.faces))
+            m = trimesh.Trimesh(v, f, process=True)
+        except Exception:
+            m = m.simplify_quadric_decimation(face_count=max_faces)
+    return m
+
+
+def _remesh(PyNIM, g, count, log):
+    m = _clean(g)
+    tries = [(count, True, 2), (count, False, 2), (int(count * 0.7), False, 0)]
+    for n, align, smooth in tries:
+        try:
+            V, Q = PyNIM.remesh(np.asarray(m.vertices, np.float32), np.asarray(m.faces, np.uint32), max(100, n),
+                                rosy=4, posy=4, creaseAngle=0.0, align_to_boundaries=align, smooth_iter=smooth)
+            V, Q = np.asarray(V, np.float64), np.asarray(Q, np.int64)
+            if len(Q) and Q.max() < len(V):
+                return V, Q
+        except Exception as e:
+            log(f"[smart mesh] retrying ({e})")
+    raise RuntimeError("quad remeshing failed")
+
+
 def smart_mesh(glb_in, glb_out, obj_out, target_faces=6000, log=print):
     import pynanoinstantmeshes as PyNIM
     scene = trimesh.load(glb_in)
@@ -45,11 +76,7 @@ def smart_mesh(glb_in, glb_out, obj_out, target_faces=6000, log=print):
     n_quads = 0
     for node, g in parts:
         share = max(300, int(target_faces * len(g.faces) / total))
-        V, Q = PyNIM.remesh(np.asarray(g.vertices, np.float32), np.asarray(g.faces, np.uint32), share,
-                            rosy=4, posy=4, creaseAngle=0.0, align_to_boundaries=True, smooth_iter=2)
-        V, Q = np.asarray(V, np.float64), np.asarray(Q, np.int64)
-        if len(Q) == 0 or Q.max() >= len(V):
-            raise RuntimeError("quad remeshing failed for " + str(node))
+        V, Q = _remesh(PyNIM, g, share, log)
         order = np.empty((len(Q) * 2, 3), np.int64)
         order[0::2], order[1::2] = Q[:, [0, 1, 2]], Q[:, [0, 2, 3]]  # keep each quad's two triangles together
         col = _colors(g, V)

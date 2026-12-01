@@ -67,10 +67,14 @@ def _run(job_id: str, params: dict):
             progress(96, "Smart Mesh: clean quad topology")
             from smart_mesh import smart_mesh
             q_glb, q_obj = OUT / f"{job_id}_quad.glb", OUT / f"{job_id}_quad.obj"
-            n = smart_mesh(out_path, q_glb, q_obj, target_faces=int(opts.get("smart_faces", 6000)))
-            extra = {"downloads": {"glb": f"/api/files/{job_id}_quad.glb", "obj": f"/api/files/{job_id}_quad.obj",
-                                   "hd_glb": f"/api/files/{job_id}.glb"}, "topology": "quad", "quads": n}
-            out_path = q_glb
+            try:
+                n = smart_mesh(out_path, q_glb, q_obj, target_faces=int(opts.get("smart_faces", 6000)))
+                extra = {"downloads": {"glb": f"/api/files/{job_id}_quad.glb", "obj": f"/api/files/{job_id}_quad.obj",
+                                       "hd_glb": f"/api/files/{job_id}.glb"}, "topology": "quad", "quads": n}
+                out_path = q_glb
+            except Exception as e:  # never lose the model over the quad step
+                traceback.print_exc()
+                engine.warning = f"Smart Mesh could not make quads ({e}); here is the HD model instead."
         _update(job_id, status="done", progress=100, stage="Done", result_url=f"/api/files/{out_path.name}",
                 warning=getattr(engine, "warning", None), **extra)
     except Exception as e:  # report the failure to the UI, with the cause, and log the full traceback

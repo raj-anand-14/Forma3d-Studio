@@ -621,9 +621,10 @@ class HunyuanEngine:
                     import group as _g
                     _g._SAM = _g._MODEL = None  # free the person models before Pixal3D needs the RAM
                     if len(masks) >= 2:
+                        # where outlines overlap, the smaller (more specific) person wins
                         lab = np.zeros(masks[0].shape, np.uint8)
-                        for i, m in enumerate(masks):
-                            lab[m & (lab == 0)] = i + 1
+                        for i in sorted(range(len(masks)), key=lambda i: -int(masks[i].sum())):
+                            lab[masks[i]] = i + 1
                         _Image.fromarray(lab).save(work_dir / "labels.png")
                         job["labels"] = str(work_dir / "labels.png")
                 except Exception as e:
