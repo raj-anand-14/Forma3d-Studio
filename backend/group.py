@@ -199,34 +199,75 @@ def amodal_mask(mask, others, close_frac=0.08):
     return ndimage.binary_fill_holes((soft & (mask | occl)) | mask)
 
 
-SD_PROMPT = ("full body photo of the same person, complete body, same clothes and outfit, same skin, "
-             "plain white background, photorealistic, sharp, high detail")
-SD_NEGATIVE = ("another person, second person, extra arms, extra legs, extra hands, duplicate, deformed, "
-               "text, watermark, blurry, cropped")
+SD_PROMPT = ("full body photo of the same {who}, complete body with both arms and both legs, same clothes and outfit, "
+             "same hair, same skin, natural human proportions, plain white background, photorealistic, sharp, high detail")
+SD_NEGATIVE = ("another person, second person, extra arms, extra legs, extra hands, extra fingers, duplicate, deformed, "
+               "mannequin, statue, text, watermark, blurry, cropped, cut off")
+# who the person is, for the completion prompt (a child's hidden legs should be a child's legs)
+WHO = ["adult man", "adult woman", "elderly man", "elderly woman", "teenage boy", "teenage girl",
+       "young boy", "young girl", "toddler", "baby"]
 
 
 class Inpainter:
-    """Free generative fill (Stable Diffusion 1.5 inpainting) for body parts hidden behind someone."""
+    """Free generative fill for body parts hidden behind someone: SDXL inpainting (1024 px) when it fits,
+    else Stable Diffusion 1.5 inpainting (512 px)."""
 
-    def __init__(self, device="cuda", model="stable-diffusion-v1-5/stable-diffusion-inpainting"):
+    def __init__(self, device="cuda", model=None):
+        import os
         import torch
-        from diffusers import StableDiffusionInpaintPipeline
+        self.device, self.who = device, "person"
+        model = model or os.environ.get("FORMA3D_INPAINT", "diffusers/stable-diffusion-xl-1.0-inpainting-0.1")
         dtype = torch.float16 if device == "cuda" else torch.float32
-        kw = dict(safety_checker=None, requires_safety_checker=False)
-        try:
-            self.pipe = StableDiffusionInpaintPipeline.from_pretrained(model, torch_dtype=torch.float16, variant="fp16", **kw)
-        except Exception:
-            self.pipe = StableDiffusionInpaintPipeline.from_pretrained(model, torch_dtype=torch.float16, **kw)
-        self.pipe = self.pipe.to(device=device, dtype=dtype)
+        if "xl" in model.lower():
+            from diffusers import AutoencoderKL, AutoPipelineForInpainting
+            kw = {}
+            try:  # the stock SDXL VAE overflows in fp16 (black images); this one is the fixed copy
+                kw["vae"] = AutoencoderKL.from_pretrained("madebyollin/sdxl-vae-fp16-fix", torch_dtype=dtype)
+            except Exception:
+                pass
+            try:
+                self.pipe = AutoPipelineForInpainting.from_pretrained(model, torch_dtype=dtype, variant="fp16", **kw)
+            except Exception:
+                self.pipe = AutoPipelineForInpainting.from_pretrained(model, torch_dtype=dtype, **kw)
+            self.res, self.strength, self.steps = 1024, 0.95, 28
+        else:
+            from diffusers import StableDiffusionInpaintPipeline
+            kw = dict(safety_checker=None, requires_safety_checker=False)
+            try:
+                self.pipe = StableDiffusionInpaintPipeline.from_pretrained(model, torch_dtype=dtype, variant="fp16", **kw)
+            except Exception:
+                self.pipe = StableDiffusionInpaintPipeline.from_pretrained(model, torch_dtype=dtype, **kw)
+            self.res, self.strength, self.steps = 512, 0.85, 30
+        self.pipe = self.pipe.to(device)
         self.pipe.set_progress_bar_config(disable=True)
-        self.device = device
 
-    def __call__(self, image, mask, seed=0, steps=30, strength=0.85):
+    def __call__(self, image, mask, seed=0, steps=None, strength=None):
         import torch
         g = torch.Generator(device=self.device).manual_seed(int(seed))
         with torch.inference_mode():
-            return self.pipe(prompt=SD_PROMPT, negative_prompt=SD_NEGATIVE, image=image, mask_image=mask,
-                             num_inference_steps=steps, guidance_scale=6.0, strength=strength, generator=g).images[0]
+            return self.pipe(prompt=SD_PROMPT.format(who=self.who), negative_prompt=SD_NEGATIVE, image=image,
+                             mask_image=mask, num_inference_steps=steps or self.steps, guidance_scale=6.5,
+                             strength=strength or self.strength, generator=g,
+                             width=self.res, height=self.res).images[0]
+
+
+def classify_people(crops, device="cuda"):
+    """Zero-shot (CLIP) who each person is: man / woman / boy / girl / child... -> list of WHO labels."""
+    import torch
+    from transformers import CLIPModel, CLIPProcessor
+    name = "openai/clip-vit-large-patch14"
+    model, proc = CLIPModel.from_pretrained(name).eval().to(device), CLIPProcessor.from_pretrained(name)
+    texts = [f"a photo of {'an' if w[0] in 'aeiou' else 'a'} {w}" for w in WHO]
+    imgs = []
+    for c in crops:  # on white, so the transparent background does not read as black clothing
+        c = c.convert("RGBA")
+        bg = Image.new("RGBA", c.size, (255, 255, 255, 255))
+        imgs.append(Image.alpha_composite(bg, c).convert("RGB"))
+    with torch.inference_mode():
+        inp = proc(text=texts, images=imgs, return_tensors="pt", padding=True).to(device)
+        prob = model(**inp).logits_per_image.softmax(-1).cpu().numpy()
+    del model
+    return [(WHO[int(p.argmax())], float(p.max())) for p in prob]
 
 
 def person_image(rgba, mask, others, inpaint=None, rembg=None, seed=0):
@@ -262,7 +303,7 @@ def person_image(rgba, mask, others, inpaint=None, rembg=None, seed=0):
             sx0, sy0, sx1, sy1 = max(0, bx0), max(0, by0), min(W, bx0 + side), min(H, by0 + side)
             canvas[sy0 - by0:sy1 - by0, sx0 - bx0:sx1 - bx0] = vis_rgb[sy0:sy1, sx0:sx1]
             cmask[sy0 - by0:sy1 - by0, sx0 - bx0:sx1 - bx0] = region[sy0:sy1, sx0:sx1]
-            res = 512
+            res = getattr(inpaint, "res", 512)
             out = inpaint(Image.fromarray(canvas).resize((res, res), Image.LANCZOS),
                           Image.fromarray(ndimage.binary_dilation(cmask, iterations=2).astype(np.uint8) * 255).resize((res, res)),
                           seed=seed)

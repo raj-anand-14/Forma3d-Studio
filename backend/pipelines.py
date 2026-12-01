@@ -271,6 +271,43 @@ class HunyuanEngine:
             return "8192"
         return os.environ.get("FORMA3D_TEX_SIZE_HUGE", "4096") if huge else None
 
+    def _complete_people(self, image, masks, seed, work_dir, progress):
+        """Who each person is and their hidden body drawn in (amodal_worker.py, own process / GPU).
+        Returns [(completed RGBA, visible RGBA, full mask)] per person, or None (then: geometric guess)."""
+        import json
+        import subprocess
+        if os.environ.get("FORMA3D_AMODAL", "1") == "0":
+            return None
+        n = len(masks)
+        d = work_dir / "people"
+        d.mkdir(exist_ok=True)
+        image.convert("RGBA").save(d / "image.png")
+        np.save(d / "masks.npy", np.asarray(masks, bool))
+        (d / "job.json").write_text(json.dumps({"image": str(d / "image.png"), "masks": str(d / "masks.npy"),
+                                                "out": str(d), "seed": int(seed)}))
+        progress(20, f"Analysing the photo: {n} people")
+        env = self._paint_env()
+        worker = Path(__file__).with_name("amodal_worker.py")
+        proc = self._proc = subprocess.Popen([sys.executable, "-u", str(worker), str(d / "job.json")],
+                                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env)
+        for line in proc.stdout:
+            print(line, end="", flush=True)
+            if line.startswith("[amodal] people:"):
+                progress(21, "Found " + line.split(":", 1)[1].split(" in ")[0].strip())
+            elif line.startswith("[amodal] person ") and "hidden" in line:
+                k = line.split()[2].rstrip(":")
+                progress(22, f"Completing hidden body parts: person {k} ({line.split(': ', 1)[1].split(',')[0]})")
+        if proc.wait() != 0 or not (d / "people.json").exists():
+            print("[forma3d] person completion failed; using the geometric guess", flush=True)
+            return None
+        info = json.loads((d / "people.json").read_text())
+        self.people_info = info
+        out = []
+        for i in range(n):
+            out.append((Image.open(d / f"person{i + 1}_comp.png"), Image.open(d / f"person{i + 1}_vis.png"),
+                        np.load(d / f"person{i + 1}_full.npy")))
+        return out
+
     def _paint_env(self, tex_size=None):
         env = dict(os.environ)
         paint_gpu = os.environ.get("FORMA3D_PAINT_GPU")  # e.g. "1" on Kaggle's 2 x T4: painting gets its own GPU
@@ -392,7 +429,7 @@ class HunyuanEngine:
             except Exception as e:  # detector missing / failed: build the whole image as one model
                 print("[forma3d] person split skipped:", repr(e), flush=True)
             if len(people) >= 2:
-                return self._generate_people(image, people, faces=faces, huge=huge, split=split, octree=octree,
+                return self._generate_people(image, people, faces=faces, huge=huge, split=split, octree=max(octree, 512),
                                              seed=seed, texture=texture, work_dir=Path(work_dir),
                                              output_path=output_path, progress=progress)
         mesh, octree = self._shape(image, octree, seed)
@@ -448,8 +485,14 @@ class HunyuanEngine:
         order = front_order(masks)
         W, H = image.size
         fulls, comps, viss, crops = [], [], [], []
+        done = self._complete_people(image, masks, seed, work_dir, progress)
+        if done:
+            self._load_shape()  # one-GPU machines freed it for the completion models
         for i, m in enumerate(masks):
-            comp, vis, full = person_image(image, m, [masks[j] for j in range(n) if j != i])
+            if done:
+                comp, vis, full = done[i]
+            else:
+                comp, vis, full = person_image(image, m, [masks[j] for j in range(n) if j != i])
             x0, y0, x1, y1 = _bbox(full)
             pad = int(0.04 * max(x1 - x0, y1 - y0))
             box = (max(0, x0 - pad), max(0, y0 - pad), min(W, x1 + pad), min(H, y1 + pad))

@@ -1152,6 +1152,7 @@ async function pollJob(job_id){
     if (j.status === 'done'){
       try{ localStorage.removeItem('f3d_job'); }catch(_){}
       if (j.warning) toast(String(j.warning), 12000);
+      else if (j.people && j.people.length > 1) toast('Built ' + j.people.length + ' people separately: ' + j.people.map(p => p.who + (p.ai ? ' (hidden parts completed)' : '')).join(', ') + '.', 9000);
       const url = API + j.result_url;
       const blob = await (await fetchRetry(url, {}, 'Downloading model', 6)).blob();
       const obj = await parseModel(blob, 'glb');

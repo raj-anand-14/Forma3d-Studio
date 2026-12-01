@@ -69,6 +69,7 @@ def _run(job_id: str, params: dict):
     try:
         out_path = OUT / f"{job_id}.glb"
         engine.warning = None
+        engine.people_info = None
         opts = params.pop("opts", {})
         engine._tex8k, engine._parts = opts.get("tex8k", False), opts.get("parts", False)
         engine.generate(output_path=out_path, progress=progress, **params)
@@ -87,6 +88,8 @@ def _run(job_id: str, params: dict):
             except Exception as e:  # never lose the model over the quad step
                 traceback.print_exc()
                 engine.warning = f"Smart Mesh could not make quads ({e}); here is the HD model instead."
+        if getattr(engine, "people_info", None):
+            extra["people"] = engine.people_info
         _update(job_id, status="done", progress=100, stage="Done", result_url=f"/api/files/{out_path.name}",
                 warning=getattr(engine, "warning", None), **extra)
     except Exception as e:  # report the failure to the UI, with the cause, and log the full traceback
