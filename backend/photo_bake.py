@@ -155,7 +155,7 @@ def bake(glb_path, image_path, cam, out_path, log=print, strength=1.0):
     share = float((w > 0.5).sum() / (covered.sum() + 1))
     log(f"[photo] photo used on {share * 100:.0f}% of the texture")
     mat.baseColorTexture = Image.fromarray((out.clamp(0, 1).cpu().numpy() * 255).astype(np.uint8), "RGBA")
-    scene.export(out_path, file_type="glb")
+    scene.export(out_path, file_type="glb", include_normals=True)
     return True
 
 
@@ -224,6 +224,6 @@ def split_parts(glb_path, image_path, labels_path, cam, out_path, log=print):
         out.add_geometry(part, node_name=f"person_{k}", geom_name=f"person_{k}")
     if len(out.geometry) < 2:
         return False
-    out.export(out_path, file_type="glb")
+    out.export(out_path, file_type="glb", include_normals=True)
     log(f"[parts] {len(out.geometry)} parts: " + ", ".join(f"{(face_lab == k).sum()} faces" for k in range(1, n_people + 1)))
     return True

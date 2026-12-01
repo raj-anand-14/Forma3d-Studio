@@ -181,7 +181,7 @@ def smart_mesh(glb_in, glb_out, obj_out, target_faces=6000, log=print):
         obj.extend(f"f {a + base} {b + base} {c_ + base} {d + base}" for a, b, c_, d in Q)
         base += len(V)
         n_quads += len(Q)
-    out.export(glb_out, file_type="glb")
+    out.export(glb_out, file_type="glb", include_normals=True)  # without normals viewers draw it black
     with open(obj_out, "w") as f:
         f.write("\n".join(obj) + "\n")
     log(f"[smart mesh] {n_quads} quads in {len(parts)} part(s)")

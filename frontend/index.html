@@ -1078,6 +1078,8 @@ pill('sBox', on => { boxHelper.visible = on && !!model; });
 function showModel(obj){
   if (model) scene.remove(model);
   model = obj;
+  // a file without normals renders pitch black under the lights: work them out from the faces
+  obj.traverse(o => { if (o.isMesh && o.geometry && !o.geometry.attributes.normal) o.geometry.computeVertexNormals(); });
   // normalise once: fit into ~1 unit, sit on the floor
   if (!obj.userData.normalised){
     const box = new THREE.Box3().setFromObject(obj);

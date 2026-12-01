@@ -120,7 +120,7 @@ def _split_components(path):
     for i, p in enumerate(sorted(pieces, key=lambda p: -len(p.faces))):
         p.apply_transform(xf)
         out.add_geometry(p, node_name=f"part_{i + 1}", geom_name=f"part_{i + 1}")
-    out.export(path, file_type="glb")
+    out.export(path, file_type="glb", include_normals=True)
 
 
 async def _read_limited(f: UploadFile) -> bytes:
@@ -133,6 +133,7 @@ async def _read_limited(f: UploadFile) -> bytes:
 @app.get("/api/health")
 def health():
     info = {"engine": engine.name, "models": ["hunyuan"] + (["pixal3d"] if getattr(engine, "pixal_dir", lambda: None)() else [])}
+    info["hd_input"] = os.path.exists(os.environ.get("FORMA3D_ESRGAN", "RealESRGAN_x4plus.pth"))
     try:
         import torch
         if torch.cuda.is_available():

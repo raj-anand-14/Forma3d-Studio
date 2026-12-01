@@ -772,7 +772,7 @@ class HunyuanEngine:
         for i, part in enumerate(meshes):
             part.apply_transform(mats[i])
             scene.add_geometry(part, node_name=f"person_{i + 1}", geom_name=f"person_{i + 1}")
-        scene.export(str(output_path), file_type="glb")
+        scene.export(str(output_path), file_type="glb", include_normals=True)
         progress(94, "Exporting GLB")
 
 
