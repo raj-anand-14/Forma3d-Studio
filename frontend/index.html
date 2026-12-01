@@ -13,7 +13,7 @@
    COLOUR and TYPE: near-black panels, violet for the active input card, warm yellow for Generate, coral brand mark; Sora + Inter.
    LAYOUT: 72px rail · 316px tool panel · flexible canvas · 300px assets/property panel; stacks under 900px. */
 :root{color-scheme:dark;--bg:#0b0c0f;--panel:#15171b;--panel2:#1d2026;--panel3:#252932;--line:#2b2f37;--ink:#eef0f3;--mute:#959cab;--dim:#6d7482;
---violet:#6c5cff;--violet2:#2a2550;--gen:#ffcf3d;--gen-ink:#1a1400;--acc:#ff6a3d;--ok:#2fbf71}
+--violet:#6c5cff;--rail:#101114;--violet2:#2a2550;--gen:#ffcf3d;--gen-ink:#1a1400;--acc:#ff6a3d;--ok:#2fbf71}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
 html,body{height:100%}
@@ -45,7 +45,7 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stro
 .panel.on{display:flex}
 .ph{display:flex;align-items:center;gap:8px;font-weight:600;font-size:15px}
 .ph small{margin-left:auto;font-weight:400;color:var(--mute);font-size:12px}
-.tabs{display:grid;grid-template-columns:1fr 1fr;background:var(--panel2);border-radius:12px;padding:4px;gap:4px}
+.tabs{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;background:var(--panel2);border-radius:12px;padding:4px;gap:4px}
 .tabs button{all:unset;cursor:pointer;text-align:center;padding:9px 6px;border-radius:9px;font-weight:600;color:var(--mute)}
 .tabs button[aria-pressed=true]{background:#f3f4f6;color:#111}
 .card{border:1.5px solid var(--violet);background:linear-gradient(180deg,var(--violet2),#191a2b);border-radius:16px;padding:10px;display:flex;flex-direction:column;gap:10px}
@@ -222,6 +222,18 @@ textarea{font:inherit;font-size:14px;color:var(--ink);background:rgba(0,0,0,.3);
 .mvslot.has .rm{display:block}
 .mvslot input{display:none}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+.amodel{display:flex;align-items:center;gap:10px;background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:0 0 6px}
+.amodel .ico{width:34px;height:34px;border-radius:9px;background:var(--panel3);display:grid;place-items:center;flex:none}
+.amodel b{display:block;font-size:13.5px}.amodel small{color:var(--mute);font-size:11.5px}
+.amodel select{margin-left:auto;max-width:132px}
+.newtag{color:var(--gen);font-style:italic;font-size:11px;font-weight:600;margin-left:4px}
+.xyz{position:absolute;top:118px;right:70px;font:600 11px/1.5 ui-monospace,monospace;color:var(--mute);text-align:right;pointer-events:none;display:none}
+.xyz i{font-style:normal}.xyz .x{color:#ff3653}.xyz .y{color:#8adb00}.xyz .z{color:#2c8fff}
+.xform{display:grid;grid-template-columns:64px repeat(3,1fr);gap:6px;align-items:center;margin:6px 0}
+.xform span{font-size:12px;color:var(--mute)}.xform input{width:100%;min-width:0;padding:5px 6px;font-size:12px}
+.strip button[aria-pressed=true]{color:var(--gen)}
+.empty svg{display:none}.empty>div{margin-top:46vh}
 </style>
 </head>
 <body>
@@ -249,7 +261,7 @@ textarea{font:inherit;font-size:14px;color:var(--ink);background:rgba(0,0,0,.3);
     <!-- MODEL -->
     <section class="panel on" data-panel="model">
       <div class="ph"><svg class="i" viewBox="0 0 24 24"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6"/></svg>Generate</div>
-      <div class="tabs" id="qualityTabs"><button data-e="cloud" aria-pressed="true">HD Model</button><button data-e="local" aria-pressed="false">Quick Mesh</button></div>
+      <div class="tabs" id="qualityTabs"><button data-e="cloud" aria-pressed="true">HD Model</button><button data-e="smart" id="tabSmart" aria-pressed="false" hidden>Smart Mesh ⚡</button><button data-e="local" aria-pressed="false">Quick Mesh</button></div>
       <div class="card">
         <div class="itabs" role="group" aria-label="Generation type">
           <button id="mIndividual" aria-pressed="true"><svg class="i" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="3"/><circle cx="12" cy="12" r="3"/></svg>Single</button>
@@ -269,7 +281,6 @@ textarea{font:inherit;font-size:14px;color:var(--ink);background:rgba(0,0,0,.3);
         <div class="row" style="border:0;padding:2px 2px"><span style="font-size:13px">Back side</span>
           <div class="pills" id="subject"><button type="button" data-s="object" aria-pressed="true">Object</button><button type="button" data-s="person" aria-pressed="false">Person</button></div></div>
         <p class="note" id="subjectNote" style="padding:0 2px"></p>
-        <div class="row" id="gpuModelRow" style="border:0;padding:2px 2px" hidden><span style="font-size:13px">GPU model</span><select id="gpuModel" class="mini"><option value="hunyuan">Hunyuan3D-2 (fast)</option><option value="pixal3d">Pixal3D (sharpest, slower)</option></select></div>
         <div class="row" id="peopleRow" style="border:0;padding:2px 2px" hidden><span style="font-size:13px" id="peopleTxt">People in the photo</span><button type="button" class="mini" id="peopleBtn">Check people</button></div>
         <div id="mvBox" hidden>
           <div class="mvgrid" id="mvGrid">
@@ -291,7 +302,16 @@ textarea{font:inherit;font-size:14px;color:var(--ink);background:rgba(0,0,0,.3);
         <div class="row"><label for="quality">Detail</label><select id="quality"><option value="low">Draft · 10k faces</option><option value="medium" selected>Standard · 50k</option><option value="high">High · 200k</option><option value="ultra">Ultra · 500k (GPU server)</option><option value="max">Max · 2M (GPU server)</option><option value="extreme">Extreme · 3M (GPU server)</option><option value="ultimate">Ultimate · 5M (GPU server)</option></select></div>
         <div class="row"><label for="texture">Texture</label><span class="switch"><input type="checkbox" id="texture" checked><i></i></span></div>
         <div class="row"><label for="seed">Seed</label><input type="number" id="seed" value="42" min="0"></div>
+        <div class="row gpuonly" hidden><label for="partsOn" title="One separate part per person (or per piece), like a rig-ready asset">Generate in Parts</label><span class="switch"><input type="checkbox" id="partsOn"><i></i></span></div>
+        <div class="row gpuonly" hidden><label for="tex8k" title="8192 × 8192 texture: sharpest print and faces, larger file, a few minutes slower">8K Texture</label><span class="switch"><input type="checkbox" id="tex8k"><i></i></span></div>
+        <div class="row" id="smartRow" hidden><label for="smartFaces">Smart Mesh faces</label><select id="smartFaces"><option value="2000">Low · 2k quads</option><option value="6000" selected>Medium · 6k quads</option><option value="12000">High · 12k quads</option><option value="20000">Detailed · 20k quads</option></select></div>
       </details>
+      <div class="sec gpuonly" hidden>AI Model</div>
+      <div class="amodel" id="gpuModelRow" hidden>
+        <span class="ico"><svg class="i" viewBox="0 0 24 24"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9z"/><path d="m4 7.5 8 4.5 8-4.5M12 12v9"/></svg></span>
+        <span><b id="amName">Pixal3D<span class="newtag">New</span></b><small id="amSub">Pixel-aligned · true 3D fidelity</small></span>
+        <select id="gpuModel" class="mini" aria-label="AI model"><option value="pixal3d">Pixal3D</option><option value="hunyuan">Hunyuan3D-2</option></select>
+      </div>
       <details class="box"><summary>AI engine</summary>
         <div class="row"><label for="engine">Engine</label>
           <select id="engine"><option value="cloud">Cloud AI · HD models</option><option value="local">In-browser AI</option><option value="basic">Basic demo</option><option value="server" id="optServer" hidden>Your server</option></select></div>
@@ -435,6 +455,7 @@ textarea{font:inherit;font-size:14px;color:var(--ink);background:rgba(0,0,0,.3);
       <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3 28 10v12L16 29 4 22V10z" fill="#ff6a3d"/><path d="M16 3v26M4 10l12 7 12-7" stroke="#fff" stroke-width="1.6" fill="none" opacity=".8"/></svg>
       <h3>Ready for a new 3D model?</h3><p>Generate 3D from an image, or upload your own model</p>
     </div></div>
+    <div class="xyz" id="xyz"></div>
     <div class="genlabel" id="genLabel"><b id="genTime">Generating… 0s</b><span id="genStage"></span></div>
     <div class="strip" role="toolbar" aria-label="Canvas tools">
       <button data-pop="popEnv" aria-expanded="false" title="Environment settings"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></button>
@@ -445,6 +466,10 @@ textarea{font:inherit;font-size:14px;color:var(--ink);background:rgba(0,0,0,.3);
       <button data-pop="popModes" aria-expanded="false" title="All render modes"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 0 0 16z" fill="currentColor"/></svg></button>
       <button data-pop="popLayers" aria-expanded="false" title="Layers &amp; build"><svg class="i" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/></svg></button>
       <button id="tShot" title="Screenshot"><svg class="i" viewBox="0 0 24 24"><path d="M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3"/><circle cx="12" cy="12" r="3"/></svg></button>
+      <hr>
+      <button id="tMove" aria-pressed="false" title="Move (W)"><svg class="i" viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M12 3l-3 3m3-3 3 3M12 21l-3-3m3 3 3-3M3 12l3-3m-3 3 3 3M21 12l-3-3m3 3-3 3"/></svg></button>
+      <button id="tRot" aria-pressed="false" title="Rotate (E)"><svg class="i" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-3-6.2"/><path d="M20 4v5h-5"/></svg></button>
+      <button id="tScale" aria-pressed="false" title="Scale (R)"><svg class="i" viewBox="0 0 24 24"><path d="M4 14v6h6M20 10V4h-6M4 20 20 4"/></svg></button>
       <hr>
       <button class="help" id="helpBtn" aria-label="View controls help" style="font:600 18px Inter">?</button>
     </div>
@@ -509,6 +534,11 @@ textarea{font:inherit;font-size:14px;color:var(--ink);background:rgba(0,0,0,.3);
     </div>
     <div class="rbody" id="rbProp">
       <dl class="info" id="propInfo"><dt>Model</dt><dd>None loaded</dd></dl>
+      <div class="sec">Transform</div>
+      <div class="xform"><span>Position</span><input type="number" step="0.01" id="pX" aria-label="Position X"><input type="number" step="0.01" id="pY" aria-label="Position Y"><input type="number" step="0.01" id="pZ" aria-label="Position Z"></div>
+      <div class="xform"><span>Rotation °</span><input type="number" step="1" id="rX" aria-label="Rotation X"><input type="number" step="1" id="rY" aria-label="Rotation Y"><input type="number" step="1" id="rZ" aria-label="Rotation Z"></div>
+      <div class="xform"><span>Scale</span><input type="number" step="0.01" id="sX" aria-label="Scale X"><input type="number" step="0.01" id="sY" aria-label="Scale Y"><input type="number" step="0.01" id="sZ" aria-label="Scale Z"></div>
+      <div class="pills"><button id="xfReset">Reset transform</button><button id="xfFloor">Drop to floor</button></div>
       <p class="note">Export from the Export button under the model: GLB, OBJ (keeps quads), STL or PNG.</p>
     </div>
   </aside>
@@ -556,6 +586,7 @@ textarea{font:inherit;font-size:14px;color:var(--ink);background:rgba(0,0,0,.3);
 
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/TransformControls.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/OBJLoader.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/STLLoader.js"></script>
@@ -978,6 +1009,7 @@ function showModel(obj){
     const box2 = new THREE.Box3().setFromObject(obj), c = box2.getCenter(new THREE.Vector3());
     obj.position.x -= c.x; obj.position.z -= c.z; obj.position.y -= box2.min.y;
     obj.userData.normalised = true;
+    obj.userData.base = {p: obj.position.toArray(), s: obj.scale.x};
   }
   scene.add(obj);
   buildParts();
@@ -991,6 +1023,8 @@ function showModel(obj){
   if (H.root !== obj){ H.undo = []; H.redo = []; H.root = obj; syncHist(); }
   applyView(); setLayer(100);
   $('empty').style.display = 'none'; resetView();
+  if (XF.mode){ tc.attach(obj); tc.visible = true; } else tc.detach();
+  syncXform();
 }
 const VIEWS = {front:[0, 0.12, 1], side:[1, 0.12, 0], back:[0, 0.12, -1], top:[0, 1, 0.001]};
 $('views').addEventListener('click', e => {
@@ -1040,7 +1074,9 @@ async function pollJob(job_id){
       const url = API + j.result_url;
       const blob = await (await fetchRetry(url, {}, 'Downloading model', 6)).blob();
       const obj = await parseModel(blob, 'glb');
-      return {obj, glbUrl: url, blob};
+      if (j.topology === 'quad') obj.traverse(o => { if (o.isMesh) o.userData.pairedQuads = true; });
+      S.lastJob = j;
+      return {obj, glbUrl: url, blob, job: j};
     }
   }
 }
@@ -1052,6 +1088,8 @@ async function generateApi(o){
   if (S.hints && S.hints.length) fd.append('hints', JSON.stringify(S.hints));
   if (!$('gpuModelRow').hidden && $('gpuModel').value === 'pixal3d' && o.mode !== 'multi') fd.append('model', 'pixal3d');
   if (o.mode === 'multi' && S.mv.back) fd.append('back', S.mv.back.file);
+  fd.append('parts', $('partsOn').checked); fd.append('texture_8k', $('tex8k').checked);
+  if (S.smart){ fd.append('topology', 'quad'); fd.append('smart_faces', $('smartFaces').value); }
   setProgress(2, 'Uploading to your GPU');
   const r = await fetchRetry(API + '/api/generate', {method:'POST', body:fd}, 'Uploading', 3);
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
@@ -1096,7 +1134,12 @@ async function healthOf(base){
   try{ const r = await fetch(base + '/api/health', {cache:'no-store', signal: ctl.signal}); if (!r.ok) throw new Error('HTTP ' + r.status); return await r.json(); }
   finally{ clearTimeout(t); }
 }
-document.addEventListener('change', e => { if (e.target && e.target.id === 'gpuModel') try{ localStorage.setItem('f3d_model', e.target.value); }catch(_){} });
+document.addEventListener('change', e => { if (e.target && e.target.id === 'gpuModel'){ try{ localStorage.setItem('f3d_model', e.target.value); }catch(_){} syncModelCard(); } });
+function syncModelCard(){
+  const px = $('gpuModel').value === 'pixal3d';
+  $('amName').innerHTML = px ? 'Pixal3D<span class="newtag">New</span>' : 'Hunyuan3D-2';
+  $('amSub').textContent = px ? 'Pixel-aligned · true 3D fidelity · ~20 min' : 'Fast · 2–6 min · per-person groups';
+}
 function useServer(j){
   S.api = true;
   $('optServer').hidden = false; $('engine').value = 'server';
@@ -1107,6 +1150,7 @@ function useServer(j){
   const px = Array.isArray(j.models) && j.models.includes('pixal3d');
   $('gpuModelRow').hidden = !px;
   try{ const v = localStorage.getItem('f3d_model'); if (px && v) $('gpuModel').value = v; }catch(e){}
+  document.querySelectorAll('.gpuonly').forEach(el => el.hidden = false); $('tabSmart').hidden = false; syncModelCard();
   setEngineUI(); syncTabsServer(); syncPeopleRow();
   setTimeout(resumeJob, 500);
 }
@@ -1508,7 +1552,7 @@ function download(){
 }
 function screenshot(){
   if (!model) return toast('Generate a model first.');
-  render();
+  const tv = tc.visible; tc.visible = false; render(); tc.visible = tv;
   canvas.toBlob(b => b && saveFile(b, 'forma3d_' + V.mode + '_' + Date.now() + '.png'), 'image/png');
 }
 
@@ -1525,10 +1569,12 @@ function openTool(t){
   if (t === 'retopo') syncRetopo();
 }
 // HD Model / Quick Mesh tabs mirror the engine select
-$('qualityTabs').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; $('engine').value = b.dataset.e; $('engine').dispatchEvent(new Event('change')); });
+$('qualityTabs').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return;
+  S.smart = b.dataset.e === 'smart'; $('engine').value = S.smart ? 'server' : b.dataset.e; $('engine').dispatchEvent(new Event('change')); });
 function syncTabs(){
-  const e = $('engine').value;
-  [...$('qualityTabs').children].forEach(b => b.setAttribute('aria-pressed', b.dataset.e === e));
+  const e = $('engine').value; if (e !== 'server') S.smart = false;
+  [...$('qualityTabs').children].forEach(b => b.setAttribute('aria-pressed', S.smart ? b.dataset.e === 'smart' : b.dataset.e === e));
+  $('smartRow').hidden = !S.smart;
   $('goEta').textContent = {cloud:'~1–3 min', local:'~20 s', basic:'instant', server:'GPU'}[e] || '';
 }
 $('engine').addEventListener('change', syncTabs);
@@ -1558,6 +1604,54 @@ $('turn').addEventListener('click', e => {
   [...$('turn').children].forEach(x => x.setAttribute('aria-pressed', x === b));
 });
 
+/* ================= move / rotate / scale ================= */
+const tc = new THREE.TransformControls(camera, canvas); tc.setSize(0.85); tc.visible = false; scene.add(tc);
+tc.addEventListener('dragging-changed', e => { controls.enabled = !e.value; if (e.value) controls.autoRotate = false; });
+tc.addEventListener('objectChange', () => syncXform(true));
+const XF = {mode:null};
+const deg = r => Math.round(THREE.MathUtils.radToDeg(r) * 10) / 10;
+function setXform(mode){
+  XF.mode = XF.mode === mode ? null : mode;
+  [['tMove','translate'], ['tRot','rotate'], ['tScale','scale']].forEach(([id, m]) => $(id).setAttribute('aria-pressed', XF.mode === m));
+  if (XF.mode && model){ tc.setMode(XF.mode); tc.attach(model); tc.visible = true; controls.autoRotate = false; $('tRotate').setAttribute('aria-pressed', false); }
+  else { tc.detach(); tc.visible = false; }
+  syncXform();
+}
+$('tMove').addEventListener('click', () => setXform('translate'));
+$('tRot').addEventListener('click', () => setXform('rotate'));
+$('tScale').addEventListener('click', () => setXform('scale'));
+document.addEventListener('keydown', e => {
+  if (/INPUT|TEXTAREA|SELECT/.test(document.activeElement && document.activeElement.tagName) || e.ctrlKey || e.metaKey || e.altKey) return;
+  const m = {w:'translate', e:'rotate', r:'scale'}[e.key.toLowerCase()]; if (m && model) setXform(m);
+  if (e.key === 'Escape' && XF.mode) setXform(XF.mode);
+});
+function syncXform(fromGizmo){
+  const box = $('xyz');
+  if (!model){ box.style.display = 'none'; return; }
+  const p = model.position, r = model.rotation, sc = model.scale, b = model.userData.base;
+  const k = b ? b.s : 1;
+  [['pX', p.x], ['pY', p.y], ['pZ', p.z]].forEach(([id, v]) => { if (document.activeElement !== $(id)) $(id).value = v.toFixed(2); });
+  [['rX', r.x], ['rY', r.y], ['rZ', r.z]].forEach(([id, v]) => { if (document.activeElement !== $(id)) $(id).value = deg(v); });
+  [['sX', sc.x / k], ['sY', sc.y / k], ['sZ', sc.z / k]].forEach(([id, v]) => { if (document.activeElement !== $(id)) $(id).value = v.toFixed(2); });
+  box.style.display = XF.mode ? 'block' : 'none';
+  box.innerHTML = XF.mode === 'rotate' ? `<i class="x">X ${deg(r.x)}°</i><br><i class="y">Y ${deg(r.y)}°</i><br><i class="z">Z ${deg(r.z)}°</i>`
+    : XF.mode === 'scale' ? `<i class="x">X ${(sc.x/k).toFixed(2)}</i><br><i class="y">Y ${(sc.y/k).toFixed(2)}</i><br><i class="z">Z ${(sc.z/k).toFixed(2)}</i>`
+    : `<i class="x">X ${p.x.toFixed(2)}</i><br><i class="y">Y ${p.y.toFixed(2)}</i><br><i class="z">Z ${p.z.toFixed(2)}</i>`;
+  if (fromGizmo) boxHelper.box.setFromObject(model);
+}
+['pX','pY','pZ','rX','rY','rZ','sX','sY','sZ'].forEach(id => $(id).addEventListener('input', () => {
+  if (!model) return; const v = parseFloat($(id).value); if (!isFinite(v)) return;
+  const ax = id[1].toLowerCase(), k = model.userData.base ? model.userData.base.s : 1;
+  if (id[0] === 'p') model.position[ax] = v;
+  if (id[0] === 'r') model.rotation[ax] = THREE.MathUtils.degToRad(v);
+  if (id[0] === 's') model.scale[ax] = Math.max(0.01, v) * k;
+  syncXform();
+}));
+$('xfReset').addEventListener('click', () => { const b = model && model.userData.base; if (!b) return;
+  model.position.fromArray(b.p); model.rotation.set(0, 0, 0); model.scale.setScalar(b.s); syncXform(); });
+$('xfFloor').addEventListener('click', () => { if (!model) return; model.updateMatrixWorld(true);
+  const bb = new THREE.Box3().setFromObject(model); model.position.y -= bb.min.y; syncXform(); });
+
 /* ================= render loop + axis gizmo ================= */
 renderer.autoClear = false;
 const gScene = new THREE.Scene(), gCam = new THREE.OrthographicCamera(-1.6, 1.6, 1.6, -1.6, 0.1, 10);
@@ -1584,43 +1678,137 @@ function render(){
 }
 
 /* ================= generating point cloud ================= */
-const PN = 5200, pGeo = new THREE.BufferGeometry(), pBase = new Float32Array(PN*3), pStart = new Float32Array(PN*3), pPos = new Float32Array(PN*3);
-(function makeLogo(){ // points on the edges and faces of the Forma3D hexagon mark
+/* While a model is generating, the photo's silhouette is rebuilt as a cloud of points that gathers,
+   breathes and pushes away from the mouse (hover over it). When idle, a 3D Forma3D mark turns slowly. */
+const PN = 14000, pGeo = new THREE.BufferGeometry(), pBase = new Float32Array(PN*3), pStart = new Float32Array(PN*3),
+      pPos = new Float32Array(PN*3), pOff = new Float32Array(PN*3), pCol = new Float32Array(PN*3);
+function scatterStart(){
+  for (let i = 0; i < PN; i++){
+    const r = 1.6 + Math.random(), th = Math.random()*6.283, ph = Math.acos(2*Math.random() - 1);
+    pStart[i*3] = r*Math.sin(ph)*Math.cos(th); pStart[i*3+1] = 0.75 + r*Math.cos(ph); pStart[i*3+2] = r*Math.sin(ph)*Math.sin(th);
+  }
+}
+function logoCloud(){ // fallback shape: points on the Forma3D hexagon mark
   const hex = [...Array(6)].map((_, k) => { const a = Math.PI/2 + k*Math.PI/3; return [Math.cos(a)*0.7, Math.sin(a)*0.7]; });
   const segs = []; for (let k = 0; k < 6; k++) segs.push([hex[k], hex[(k+1)%6]]);
   segs.push([[0,0], hex[0]], [[0,0], hex[2]], [[0,0], hex[4]]);
   for (let i = 0; i < PN; i++){
     const [a, b] = segs[i % segs.length], t = Math.random(), j = () => (Math.random() - 0.5) * 0.11;
     pBase[i*3] = a[0] + (b[0]-a[0])*t + j(); pBase[i*3+1] = 0.75 + a[1] + (b[1]-a[1])*t + j(); pBase[i*3+2] = j() * 1.6;
-    const r = 1.6 + Math.random(), th = Math.random()*6.283, ph = Math.acos(2*Math.random() - 1);
-    pStart[i*3] = r*Math.sin(ph)*Math.cos(th); pStart[i*3+1] = 0.75 + r*Math.cos(ph); pStart[i*3+2] = r*Math.sin(ph)*Math.sin(th);
+    pCol[i*3] = pCol[i*3+1] = pCol[i*3+2] = 0.95;
   }
-})();
+}
+async function imageCloud(src){ // points inside the photo's subject, with a rounded body thickness
+  const img = new Image(); img.src = src; await img.decode();
+  const W = 220, H = Math.max(40, Math.round(W * img.naturalHeight / img.naturalWidth));
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const g = cv.getContext('2d', {willReadFrequently:true});
+  g.drawImage(img, 0, 0, W, H); const d = g.getImageData(0, 0, W, H).data;
+  let transparent = 0; for (let i = 3; i < d.length; i += 4) if (d[i] < 128) transparent++;
+  const useAlpha = transparent > W * H * 0.04, bg = [d[0], d[1], d[2]];
+  const inside = new Uint8Array(W * H);
+  for (let i = 0; i < W * H; i++){
+    const r = d[i*4], gg = d[i*4+1], b = d[i*4+2];
+    inside[i] = useAlpha ? d[i*4+3] > 128 : (Math.abs(r - bg[0]) + Math.abs(gg - bg[1]) + Math.abs(b - bg[2]) > 60);
+  }
+  // half-width of the shape on each row segment -> thickness, so the cloud looks like a body, not a sheet
+  const half = new Float32Array(W * H);
+  for (let y = 0; y < H; y++){
+    let x = 0;
+    while (x < W){
+      if (!inside[y*W + x]){ x++; continue; }
+      let e = x; while (e < W && inside[y*W + e]) e++;
+      for (let k = x; k < e; k++){ const t = (k - x + 0.5) / (e - x); half[y*W + k] = Math.sqrt(Math.max(0, 1 - (2*t - 1)**2)) * (e - x) / 2; }
+      x = e;
+    }
+  }
+  const pix = []; for (let i = 0; i < W * H; i++) if (inside[i]) pix.push(i);
+  if (pix.length < 50) return false;
+  const s2 = 1.5 / H;
+  for (let n = 0; n < PN; n++){
+    const i = pix[(Math.random() * pix.length) | 0], x = i % W, y = (i / W) | 0;
+    const th = half[i] * s2 * 0.75, side = Math.random() < 0.62 ? 1 : -1;
+    pBase[n*3] = (x + Math.random() - W/2) * s2; pBase[n*3+1] = (H - y + Math.random()) * s2; pBase[n*3+2] = side * th * (0.55 + 0.45 * Math.random());
+    const lum = (0.3*d[i*4] + 0.59*d[i*4+1] + 0.11*d[i*4+2]) / 255;
+    pCol[n*3] = pCol[n*3+1] = pCol[n*3+2] = 0.55 + 0.45 * lum;
+  }
+  return true;
+}
+scatterStart(); logoCloud();
 pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3));
-const cloud = new THREE.Points(pGeo, new THREE.PointsMaterial({color:0xf2f2f2, size:0.012, transparent:true, opacity:0.9}));
+pGeo.setAttribute('color', new THREE.BufferAttribute(pCol, 3));
+const cloud = new THREE.Points(pGeo, new THREE.PointsMaterial({size:0.011, vertexColors:true, transparent:true, opacity:0.95, depthWrite:false}));
 cloud.visible = false; scene.add(cloud);
+// mouse interaction: points near the cursor are pushed away and spring back
+const ray = new THREE.Raycaster(), mouseNdc = new THREE.Vector2(9, 9), hit = new THREE.Vector3(), plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
+let mouseOn = false;
+canvas.addEventListener('pointermove', e => { const r = canvas.getBoundingClientRect(); mouseNdc.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1); mouseOn = true; });
+canvas.addEventListener('pointerleave', () => { mouseOn = false; });
 let genT0 = 0;
 function cloudTick(now){
   if (S.waitTile) S.waitTile.querySelector('small').textContent = Math.floor((now - S.waitT0) / 1000) + 's';
+  logoTick(now);
   if (!cloud.visible) return;
-  const t = (now - genT0) / 1000, k = Math.min(1, t / 1.6), e = 1 - Math.pow(1 - k, 3);
+  const t = (now - genT0) / 1000, k = Math.min(1, t / 1.8), e = 1 - Math.pow(1 - k, 3);
+  let mx = 1e9, my = 1e9, mz = 1e9;
+  if (mouseOn){
+    ray.setFromCamera(mouseNdc, camera);
+    const inv = new THREE.Matrix4().copy(cloud.matrixWorld).invert();
+    const lr = ray.ray.clone().applyMatrix4(inv);
+    if (lr.intersectPlane(plane, hit)){ mx = hit.x; my = hit.y; mz = hit.z; }
+  }
+  const R = 0.16, R2 = R * R;
   for (let i = 0; i < PN*3; i += 3){
-    const n = Math.sin(t*2.1 + i*0.013) * 0.012 + Math.sin(t*1.3 + i*0.007) * 0.01;
-    pPos[i]   = pStart[i]   + (pBase[i]   - pStart[i])   * e + n;
-    pPos[i+1] = pStart[i+1] + (pBase[i+1] - pStart[i+1]) * e + n;
-    pPos[i+2] = pStart[i+2] + (pBase[i+2] - pStart[i+2]) * e - n;
+    const n = Math.sin(t*2.1 + i*0.013) * 0.006 + Math.sin(t*1.3 + i*0.007) * 0.005;
+    let x = pStart[i] + (pBase[i] - pStart[i]) * e + n, y = pStart[i+1] + (pBase[i+1] - pStart[i+1]) * e + n, z = pStart[i+2] + (pBase[i+2] - pStart[i+2]) * e - n;
+    const dx = x - mx, dy = y - my, d2 = dx*dx + dy*dy;
+    let tx = 0, ty = 0, tz = 0;
+    if (d2 < R2){ const d = Math.sqrt(d2) + 1e-4, f = (1 - d / R) * 0.12; tx = dx / d * f; ty = dy / d * f; tz = f * 0.8 * Math.sign(z - mz || 1); }
+    pOff[i] += (tx - pOff[i]) * 0.18; pOff[i+1] += (ty - pOff[i+1]) * 0.18; pOff[i+2] += (tz - pOff[i+2]) * 0.18;
+    pPos[i] = x + pOff[i]; pPos[i+1] = y + pOff[i+1]; pPos[i+2] = z + pOff[i+2];
   }
   pGeo.attributes.position.needsUpdate = true;
-  cloud.rotation.y = Math.sin(t * 0.6) * 0.5;
+  cloud.rotation.y = mouseOn ? cloud.rotation.y * 0.96 : Math.sin(t * 0.5) * 0.45;
   $('genTime').textContent = 'Generating… ' + Math.floor(t) + 's';
 }
 function startCloud(){
-  genT0 = performance.now(); cloud.visible = true;
+  genT0 = performance.now(); scatterStart(); pOff.fill(0);
+  const src = $('preview') && !$('preview').hidden && $('preview').src;
+  logoCloud(); pGeo.attributes.color.needsUpdate = true;
+  if (src) imageCloud(src).then(ok => { if (ok){ genT0 = performance.now(); pGeo.attributes.color.needsUpdate = true; } }).catch(() => {});
+  cloud.visible = true; logo3d.visible = false;
   if (model) model.visible = false;
   $('empty').style.display = 'none'; $('genLabel').style.display = 'block'; $('stats').style.display = 'none';
   controls.target.set(0, 0.75, 0); camera.position.set(0, 0.9, 2.6); controls.update();
 }
 function stopCloud(){ cloud.visible = false; $('genLabel').style.display = 'none'; if (model) model.visible = true; else $('empty').style.display = ''; }
+
+/* ---- idle: the Forma3D mark in 3D (three faces of an isometric cube, wire triangles on top) ---- */
+const logo3d = new THREE.Group(); scene.add(logo3d);
+(function buildLogo(){
+  const faceMat = c => new THREE.MeshStandardMaterial({color:c, roughness:0.45, metalness:0.1, transparent:true, opacity:0.92});
+  const wire = new THREE.LineBasicMaterial({color:0xffffff, transparent:true, opacity:0.55});
+  const R = 0.42, gap = 0.035, depth = 0.08;
+  const P = k => new THREE.Vector2(Math.cos(Math.PI/2 + k*Math.PI/3) * R, Math.sin(Math.PI/2 + k*Math.PI/3) * R);
+  const C = new THREE.Vector2(0, 0);
+  [[0, 1, 2, 0xff7a45], [2, 3, 4, 0xff5a2b], [4, 5, 0, 0xe2461f]].forEach(([a, b, c, col]) => {
+    const pts = [C, P(a), P(b), P(c)];
+    const mid = pts.reduce((m, p) => m.add(p.clone()), new THREE.Vector2()).multiplyScalar(1 / 4);
+    const shrink = pts.map(p => p.clone().sub(mid).multiplyScalar(1 - gap / R * 1.6).add(mid));
+    const shape = new THREE.Shape(shrink);
+    const geo = new THREE.ExtrudeGeometry(shape, {depth, bevelEnabled:true, bevelThickness:0.012, bevelSize:0.012, bevelSegments:1, curveSegments:1});
+    geo.translate(0, 0, -depth / 2);
+    const m = new THREE.Mesh(geo, faceMat(col)); logo3d.add(m);
+    logo3d.add(new THREE.LineSegments(new THREE.WireframeGeometry(geo), wire));
+  });
+  logo3d.position.set(0, 0.8, 0); logo3d.scale.setScalar(1.25);
+})();
+function logoTick(now){
+  logo3d.visible = !model && !cloud.visible;
+  if (!logo3d.visible) return;
+  const t = now / 1000;
+  logo3d.rotation.y = Math.sin(t * 0.55) * 0.6; logo3d.rotation.x = Math.sin(t * 0.37) * 0.15;
+  logo3d.position.y = 0.8 + Math.sin(t * 1.1) * 0.03;
+}
 
 /* ================= assets (saved in IndexedDB) ================= */
 let dbp = null;
@@ -1645,7 +1833,7 @@ async function texturesReady(obj){ // GLB textures decode after the model appear
   await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
 }
 function makeThumb(){
-  render();
+  const tv = tc.visible; tc.visible = false; render(); tc.visible = tv;
   const src = canvas, w = src.width, h = src.height, s = Math.min(w, h) * 0.8;
   const cv = document.createElement('canvas'); cv.width = cv.height = 256;
   const g = cv.getContext('2d');
@@ -1759,6 +1947,8 @@ function exportAs(kind){
   if (!model) return toast('Generate or open a model first.');
   const prev = V.mode; showMode('textured');
   const name = 'forma3d_' + Date.now();
+  const sObj = S.current && S.current.objUrl;
+  if (kind === 'obj' && sObj){ showMode(prev); fetch(sObj).then(r => r.blob()).then(b => saveFile(b, name + '_quads.obj')); return; }
   if (kind === 'obj') saveFile(new Blob([V.topo === 'quad' ? quadObj() : new THREE.OBJExporter().parse(model)], {type:'text/plain'}), name + '.obj');
   if (kind === 'stl') saveFile(new Blob([new THREE.STLExporter().parse(model, {binary:true})], {type:'model/stl'}), name + '.stl');
   showMode(prev);
@@ -1797,7 +1987,8 @@ async function generate(){
   try{
     let obj, glbUrl = null, cloudMesh = null, usedEngine = engine;
     let srvBlob = null;
-    if (engine === 'server') ({obj, glbUrl, blob: srvBlob} = await generateApi(opts));
+    let srvJob = null;
+    if (engine === 'server') ({obj, glbUrl, blob: srvBlob, job: srvJob} = await generateApi(opts));
     else if (engine === 'cloud'){
       try{ let via; ({obj, glbUrl, cloudMesh, via} = await generateCloud(opts)); S.lastVia = via; }
       catch(ce){
@@ -1814,7 +2005,9 @@ async function generate(){
     const blob = srvBlob || (glbUrl ? await fetch(glbUrl).then(r => r.blob()).catch(() => null) : null);
     const it = await saveAsset({name: (S.file.name || 'image').replace(/\.[^.]+$/, ''), engine: usedEngine, via: usedEngine === 'cloud' ? S.lastVia : null, mode:opts.mode, srcFile:S.file}, obj, blob);
     it.cloudMesh = cloudMesh;
-    if ($('autoBuild').checked){ V.building = false; playBuild(); }
+    if (srvJob && srvJob.downloads && srvJob.downloads.obj) it.objUrl = API + srvJob.downloads.obj;
+    if (srvJob && srvJob.topology === 'quad'){ const qb = $('topoPick').querySelector('[data-t=quad]'); if (qb && V.topo !== 'quad') qb.click(); }
+    if ($('autoBuild').checked && !(srvJob && srvJob.topology === 'quad')){ V.building = false; playBuild(); }
     setProgress(100, 'Done');
   }catch(e){
     stopCloud(); waitTile(false);
@@ -2066,6 +2259,12 @@ function quadInfo(mesh){
     nrm[f*3] = nx/l; nrm[f*3+1] = ny/l; nrm[f*3+2] = nz/l;
     longest[f] = Math.max(d2(a, b), d2(b, c), d2(c, a));
     [[a, b], [b, c], [c, a]].forEach(([x, y]) => { const k = ek(x, y); const l2 = edges.get(k); if (l2) l2.push(f); else edges.set(k, [f]); });
+  }
+  if (u.pairedQuads || (mesh.parent && mesh.parent.userData.pairedQuads)){
+    const partner = new Int32Array(F).fill(-1), diag = new Set(); let quads = 0;
+    for (let f = 0; f + 1 < F; f += 2){ partner[f] = f + 1; partner[f + 1] = f; diag.add(ek(I[f*3], I[f*3+2])); quads++; }
+    const lines = []; edges.forEach((fs, k) => { if (diag.has(k)) return; const a = Math.floor(k / K), b = k % K; lines.push(P[a*3], P[a*3+1], P[a*3+2], P[b*3], P[b*3+1], P[b*3+2]); });
+    return u.quadInfo = {geo: mesh.geometry, merged: g, partner, quads, tris: F - quads * 2, lines: new Float32Array(lines)};
   }
   const cand = [];
   edges.forEach((fs, k) => {
