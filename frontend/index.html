@@ -10,10 +10,12 @@
 /* VOICE: a dark, professional 3D workspace, focused and quiet so the model is the brightest thing on screen.
    IDEA: a sculptor's studio at night: tool rail on the left, the lit object in the middle, the shelf of past work on the right.
    PICTURE: the live WebGL canvas with a soft radial spotlight, axis gizmo and a point-cloud that gathers while generating.
-   COLOUR and TYPE: near-black panels, violet for the active input card, warm yellow for Generate, coral brand mark; Sora + Inter.
+   COLOUR and TYPE (Aurora Graphite, enterprise edition): blue-black glass panels, cyan→blue brand gradient for Generate and
+   active states, a slow aurora (teal / blue / ember) drifting behind the stage, ember coral only for warnings and Cancel; Sora + Inter.
    LAYOUT: 72px rail · 316px tool panel · flexible canvas · 300px assets/property panel; stacks under 900px. */
-:root{color-scheme:dark;--bg:#0b0c0f;--panel:#15171b;--panel2:#1d2026;--panel3:#252932;--line:#2b2f37;--ink:#eef0f3;--mute:#959cab;--dim:#6d7482;
---violet:#6c5cff;--rail:#101114;--violet2:#2a2550;--gen:#ffcf3d;--gen-ink:#1a1400;--acc:#ff6a3d;--ok:#2fbf71}
+:root{color-scheme:dark;--bg:#060910;--panel:#0f151f;--panel2:#151d2a;--panel3:#1c2636;--line:#223044;--ink:#e9eff7;--mute:#8d9bb0;--dim:#64738a;
+--violet:#2f7cf6;--rail:#0b1018;--violet2:#0e2036;--gen:#38e1d0;--gen-ink:#03141a;--acc:#ff7a59;--ok:#34d399;
+--brand:linear-gradient(115deg,#38e1d0 0%,#2f9bff 48%,#5b6cff 100%);--glass:rgba(14,20,30,.72);--glow:0 0 0 1px rgba(56,225,208,.25),0 8px 30px rgba(47,155,255,.22)}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
 html,body{height:100%}
@@ -246,11 +248,62 @@ textarea{font:inherit;font-size:14px;color:var(--ink);background:rgba(0,0,0,.3);
 .gen{border-radius:16px;box-shadow:0 6px 24px rgba(255,207,61,.18)}
 .tabs button[aria-pressed=true]{box-shadow:0 1px 3px rgba(0,0,0,.4)}
 }
+/* ===== Aurora Graphite: enterprise look ===== */
+.top{background:linear-gradient(180deg,#0a0f17,#070b12);position:relative;border-bottom:1px solid transparent}
+.top::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:1px;background:linear-gradient(90deg,transparent,#38e1d0 25%,#2f9bff 50%,#ff7a59 75%,transparent);background-size:200% 100%;animation:sweep 9s linear infinite;opacity:.75}
+@keyframes sweep{to{background-position:-200% 0}}
+.brand .ed{font:600 10px/1 Inter,sans-serif;letter-spacing:1.4px;text-transform:uppercase;padding:4px 7px;border-radius:6px;margin-left:4px;color:#bff7f0;border:1px solid rgba(56,225,208,.4);background:rgba(56,225,208,.08)}
+.ws{color:#9fe9e1;background:rgba(56,225,208,.06);border-color:rgba(56,225,208,.22)}
+.rail button[aria-pressed=true]{color:#e9fffc;background:linear-gradient(90deg,rgba(56,225,208,.16),rgba(47,155,255,.05));border-left-color:var(--gen)}
+.rail button[aria-pressed=true] svg{filter:drop-shadow(0 0 6px rgba(56,225,208,.7))}
+.tabs button[aria-pressed=true],.itabs button[aria-pressed=true],.rtabs button[aria-pressed=true]{background:rgba(56,225,208,.13);color:#dffcf8;box-shadow:inset 0 0 0 1px rgba(56,225,208,.45)}
+.card{border:1px solid rgba(56,225,208,.32);background:linear-gradient(160deg,rgba(47,155,255,.10),rgba(15,21,31,.9) 55%),var(--panel);box-shadow:var(--glow)}
+.drop{background:repeating-conic-gradient(#0f1824 0 25%,#131e2c 0 50%) 0 0/18px 18px}
+.cmp figure,.mvslot{background:repeating-conic-gradient(#0f1824 0 25%,#131e2c 0 50%) 0 0/14px 14px}
+.gen{background:var(--brand);background-size:160% 100%;color:#03141a;position:relative;overflow:hidden;box-shadow:0 8px 28px rgba(47,155,255,.32),inset 0 1px 0 rgba(255,255,255,.35);transition:transform .15s,box-shadow .2s,background-position .6s}
+.gen:not([disabled]):hover{transform:translateY(-1px);background-position:100% 0;box-shadow:0 12px 34px rgba(56,225,208,.38),inset 0 1px 0 rgba(255,255,255,.4)}
+.gen:not([disabled]):active{transform:translateY(1px) scale(.99)}
+.gen::after{content:"";position:absolute;top:0;bottom:0;width:40%;left:-60%;background:linear-gradient(100deg,transparent,rgba(255,255,255,.45),transparent);transform:skewX(-18deg);animation:shine 3.6s ease-in-out infinite}
+@keyframes shine{0%,55%{left:-60%}100%{left:130%}}
+.gen[disabled]{filter:saturate(.35) brightness(.7);cursor:not-allowed;box-shadow:none}.gen[disabled]::after{display:none}
+#go.cancel{background:linear-gradient(115deg,#2a1414,#3a1a14);color:#ffb7a3;box-shadow:inset 0 0 0 1.5px #ff7a59,0 0 22px rgba(255,122,89,.25);animation:pulseC 1.8s ease-in-out infinite}
+#go.cancel::after{display:none}
+#go.cancel:hover{background:#ff7a59;color:#1a0702}
+@keyframes pulseC{50%{box-shadow:inset 0 0 0 1.5px #ff7a59,0 0 34px rgba(255,122,89,.45)}}
+.bar i{background:linear-gradient(90deg,#38e1d0,#2f9bff,#5b6cff,#38e1d0);background-size:300% 100%;animation:flow 2.4s linear infinite;box-shadow:0 0 12px rgba(56,225,208,.6)}
+@keyframes flow{to{background-position:-300% 0}}
+.btn.violet,.actbar .export{background:var(--brand);border-color:transparent;color:#03141a;font-weight:700}
+.mbox{background:linear-gradient(160deg,#10233a,#0c1420);border:1px solid rgba(56,225,208,.35);box-shadow:0 30px 80px rgba(0,0,0,.6),var(--glow)}
+.tile.on{border-color:var(--gen);box-shadow:0 0 0 3px rgba(56,225,208,.18)}
+.tile.up .plus{background:var(--brand);color:#03141a}
+.tile{transition:transform .2s,border-color .2s}.tile:hover{transform:translateY(-2px)}
+.mvslot .ai{background:var(--violet)}
+.newtag{color:var(--acc)}
+.dot.on{box-shadow:0 0 0 3px rgba(52,211,153,.18),0 0 10px #34d399;animation:beat 2.4s ease-in-out infinite}
+@keyframes beat{50%{box-shadow:0 0 0 6px rgba(52,211,153,0),0 0 14px #34d399}}
+/* the stage: a deep night sky with a slow aurora behind the model */
+.stagewrap{background:
+  radial-gradient(60% 45% at 20% 15%,rgba(56,225,208,.16),transparent 70%),
+  radial-gradient(55% 50% at 85% 20%,rgba(91,108,255,.18),transparent 70%),
+  radial-gradient(50% 40% at 60% 95%,rgba(255,122,89,.10),transparent 70%),
+  radial-gradient(ellipse at 50% 48%,#1b2431 0%,#0d131c 50%,#070a10 100%);
+  background-size:180% 180%,180% 180%,160% 160%,100% 100%;animation:aurora 26s ease-in-out infinite alternate}
+@keyframes aurora{0%{background-position:0% 0%,100% 0%,50% 100%,0 0}50%{background-position:60% 30%,40% 40%,20% 60%,0 0}100%{background-position:100% 60%,0% 70%,80% 40%,0 0}}
+@media (prefers-reduced-motion:reduce){.stagewrap,.top::after,.gen::after,.bar i,.dot.on,#go.cancel{animation:none}}
+@media (min-width:1001px){
+.app{background:radial-gradient(1200px 600px at 70% -10%,rgba(47,155,255,.07),transparent 60%),#05080d}
+.rail,.tool,.side{background:var(--glass);backdrop-filter:blur(18px) saturate(140%);-webkit-backdrop-filter:blur(18px) saturate(140%);border-color:rgba(120,160,210,.14);box-shadow:0 10px 40px rgba(0,0,0,.35)}
+.stagewrap{box-shadow:inset 0 0 0 1px rgba(120,160,210,.12),0 20px 60px rgba(0,0,0,.45)}
+.gen{box-shadow:0 8px 28px rgba(47,155,255,.32),inset 0 1px 0 rgba(255,255,255,.35)}
+}
+#go .goStop{display:none}
+#go.cancel .goRun{display:none}
+#go.cancel .goStop{display:inline}
 </style>
 </head>
 <body>
 <header class="top">
-  <div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3 28 10v12L16 29 4 22V10z" fill="#ff6a3d"/><path d="M16 3v26M4 10l12 7 12-7" stroke="#fff" stroke-width="1.6" fill="none" opacity=".8"/></svg>Forma3D</div>
+  <div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="bgr" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#38e1d0"/><stop offset=".55" stop-color="#2f9bff"/><stop offset="1" stop-color="#5b6cff"/></linearGradient></defs><path d="M16 3 28 10v12L16 29 4 22V10z" fill="url(#bgr)"/><path d="M16 3v26M4 10l12 7 12-7" stroke="#fff" stroke-width="1.6" fill="none" opacity=".8"/></svg>Forma3D <span class="ed">Enterprise</span></div>
   <div class="ws">3D Workspace</div>
   <nav class="nav"><a href="../">Home</a><a href="#" id="navAssets">Assets</a><a href="https://github.com/raj-anand-14/Forma3d-Studio#readme">Docs</a><a href="https://github.com/raj-anand-14/Forma3d-Studio">GitHub</a></nav>
   <div class="status"><span class="dot" id="dot"></span><span id="modeTxt">Checking engines…</span></div>
@@ -455,7 +508,7 @@ textarea{font:inherit;font-size:14px;color:var(--ink);background:rgba(0,0,0,.3);
 
     <div class="genbar">
       <div class="progress" id="prog"><div class="bar"><i id="barFill"></i></div><div class="stage"><span id="stage">Queued</span><span id="pct">0%</span></div></div>
-      <button class="gen" id="go" disabled>Generate <small id="goEta">~2 min</small></button>
+      <button class="gen" id="go" disabled><span class="goRun">Generate <small id="goEta">~2 min</small></span><span class="goStop">✕ Cancel generation</span></button>
     </div>
   </aside>
 
@@ -464,7 +517,7 @@ textarea{font:inherit;font-size:14px;color:var(--ink);background:rgba(0,0,0,.3);
     <canvas id="c"></canvas>
     <div class="topo" id="topo" hidden><span>Topology</span><b id="tTopo">Triangle</b><span>Faces</span><b id="tFaces">–</b><span>Vertices</span><b id="tVerts">–</b></div>
     <div class="empty" id="empty"><div>
-      <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3 28 10v12L16 29 4 22V10z" fill="#ff6a3d"/><path d="M16 3v26M4 10l12 7 12-7" stroke="#fff" stroke-width="1.6" fill="none" opacity=".8"/></svg>
+      <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3 28 10v12L16 29 4 22V10z" fill="url(#bgr)"/><path d="M16 3v26M4 10l12 7 12-7" stroke="#fff" stroke-width="1.6" fill="none" opacity=".8"/></svg>
       <h3>Ready for a new 3D model?</h3><p>Generate 3D from an image, or upload your own model</p>
     </div></div>
     <div class="xyz" id="xyz"></div>
@@ -636,7 +689,7 @@ function setFile(f){
   S.file = f; S.hints = []; S.peopleN = null; syncPeopleRow();
   const url = URL.createObjectURL(f);
   const im = new Image();
-  im.onload = () => { S.img = im; syncPeopleRow(); $('preview').src = url; $('preview').hidden = false; $('dropTxt').hidden = true; $('clear').style.display = 'grid'; syncRef(); if (document.querySelector('[data-panel=image].on')) syncImageTool(); $('go').disabled = S.busy; };
+  im.onload = () => { S.img = im; syncPeopleRow(); $('preview').src = url; $('preview').hidden = false; $('dropTxt').hidden = true; $('clear').style.display = 'grid'; syncRef(); if (document.querySelector('[data-panel=image].on')) syncImageTool(); $('go').disabled = S.busy && !S.gen; };
   im.src = url;
 }
 
@@ -725,7 +778,7 @@ setSubject('object');
 $('mGroup').addEventListener('click', () => setMode('group'));
 
 /* ---------- three.js viewer ---------- */
-const ACC = 0xff6a3d;
+const ACC = 0x38e1d0;
 const canvas = $('c');
 const renderer = new THREE.WebGLRenderer({canvas, antialias:true, alpha:true, preserveDrawingBuffer:true});
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -840,10 +893,10 @@ const MODES = [
   ['sketch',    'Sketch',     'repeating-linear-gradient(45deg,#2a2d33 0 1.5px,#f4f1ea 1.5px 5px)', () => sketchMat],
   ['holo',      'Hologram',   'radial-gradient(circle,#7ffff0,#18b8a0)', () => holoMat],
   ['mesh',      'Facets',     'conic-gradient(from 30deg,#d9dde2 0 25%,#aab0b8 0 50%,#c3c8ce 0 75%,#959ca5 0)', () => new THREE.MeshStandardMaterial({...C, color:0xcfd3d8, roughness:0.7, metalness:0, flatShading:true})],
-  ['wire',      'Wire',       'repeating-linear-gradient(45deg,#ff6a3d 0 2px,transparent 2px 7px)', () => new THREE.MeshBasicMaterial({...C, color:ACC, wireframe:true})],
+  ['wire',      'Wire',       'repeating-linear-gradient(45deg,#38e1d0 0 2px,transparent 2px 7px)', () => new THREE.MeshBasicMaterial({...C, color:ACC, wireframe:true})],
   ['meshwire',  'Mesh + wire','repeating-linear-gradient(45deg,#555 0 2px,#cfd3d8 2px 7px)', () => new THREE.MeshStandardMaterial({...C, color:0xcfd3d8, roughness:0.85, flatShading:true, polygonOffset:true, polygonOffsetFactor:1, polygonOffsetUnits:1})],
-  ['points',    'Points',     'radial-gradient(#ff6a3d 1.5px,transparent 2px) 0 0/6px 6px', () => hidden],
-  ['xray',      'X-ray',      'radial-gradient(circle,#140c0a 40%,#ff6a3d)', () => xrayMat],
+  ['points',    'Points',     'radial-gradient(#38e1d0 1.5px,transparent 2px) 0 0/6px 6px', () => hidden],
+  ['xray',      'X-ray',      'radial-gradient(circle,#06121a 40%,#38e1d0)', () => xrayMat],
   ['height',    'Height',     'linear-gradient(0deg,#2a54d9,#2ebf8c,#ff6b3d)', () => heightMat],
   ['matcap',    'Matcap',     'radial-gradient(circle at 35% 30%,#fff,#f0c2a8 35%,#8a4a3a 75%,#241512)', () => new THREE.MeshMatcapMaterial({...C, matcap:matcapTexture()})],
   ['silhouette','Silhouette', '#1d2126', () => new THREE.MeshBasicMaterial({...C, color:0x1d2126})],
@@ -1061,7 +1114,19 @@ $('tReset').addEventListener('click', () => resetView());
 $('tShot').addEventListener('click', screenshot);
 
 /* ---------- generate ---------- */
-$('go').addEventListener('click', generate);
+$('go').addEventListener('click', () => S.gen ? cancelGen() : generate());
+// Cancel: the Generate button turns into Cancel while a model is being made
+function genUI(on){ S.gen = on; const g = $('go'); g.classList.toggle('cancel', on); g.disabled = on ? false : !S.file; g.title = on ? 'Stop this generation' : ''; }
+function cancelGen(){
+  if (!S.gen || S.cancelling) return;
+  S.cancelling = true; $('go').disabled = true; setProgress(+$('pct').textContent.replace('%','') || 0, 'Cancelling…');
+  if (S.jobId) fetch(API + '/api/jobs/' + encodeURIComponent(S.jobId) + '/cancel', {method:'POST'}).catch(() => {});
+  if (S.cancelFn) S.cancelFn();
+}
+function cancellable(p){ // races any engine against the Cancel button
+  const stop = new Promise((_, rej) => { S.cancelFn = () => rej(new Error('cancelled')); });
+  return Promise.race([p, stop]);
+}
 function setProgress(p, label){ $('prog').classList.add('show'); $('barFill').style.width = p + '%'; $('pct').textContent = Math.round(p) + '%'; $('stage').textContent = label; }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -1078,7 +1143,9 @@ async function pollJob(job_id){
   const t0 = Date.now();
   for(;;){
     await sleep(2000);
+    if (S.cancelling) throw new Error('cancelled');
     const j = await (await fetchRetry(API + '/api/jobs/' + encodeURIComponent(job_id), {cache:'no-store'}, 'Generating', 20)).json();
+    if (j.status === 'cancelled'){ try{ localStorage.removeItem('f3d_job'); }catch(_){} throw new Error('cancelled'); }
     if (j.status === 'failed'){ try{ localStorage.removeItem('f3d_job'); }catch(_){} throw Object.assign(new Error(j.error || 'unknown error'), {server: true}); }
     const mins = Math.floor((Date.now() - t0) / 60000);
     setProgress(Math.max(3, j.progress || 0), String(j.stage || j.status) + (mins ? ' · ' + mins + ' min' : ''));
@@ -1108,6 +1175,8 @@ async function generateApi(o){
   const r = await fetchRetry(API + '/api/generate', {method:'POST', body:fd}, 'Uploading', 3);
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
   const {job_id} = await r.json();
+  S.jobId = job_id;
+  if (S.cancelling){ fetch(API + '/api/jobs/' + job_id + '/cancel', {method:'POST'}).catch(() => {}); throw new Error('cancelled'); }
   return await pollJob(job_id);
 }
 function resumeAsk(text){ // nothing starts on its own: the user chooses
@@ -1131,15 +1200,15 @@ async function resumeJob(){
   const want = await resumeAsk(st === 'done' ? 'A model your GPU made while this page was closed is ready.' : 'Your GPU is still making a model you started earlier.');
   if (!want){ try{ localStorage.removeItem('f3d_job'); }catch(_){} return; }
   if (S.busy) return;
-  S.busy = true; $('go').disabled = true; startCloud(); waitTile(true);
+  S.busy = true; S.jobId = p.id; S.cancelling = false; genUI(true); startCloud(); waitTile(true);
   try{
-    const {obj, blob} = await pollJob(p.id);
+    const {obj, blob} = await cancellable(pollJob(p.id));
     stopCloud(); waitTile(false); showModel(obj); setLayer(100);
     await saveAsset({name:'Recovered model', engine:'server', mode:'individual'}, obj, blob);
     if ($('autoBuild').checked){ V.building = false; playBuild(); }
     setProgress(100, 'Done');
-  }catch(e){ stopCloud(); waitTile(false); toast('Could not recover the job: ' + (e.message || e), 9000); }
-  finally{ S.busy = false; $('go').disabled = !S.file; }
+  }catch(e){ stopCloud(); waitTile(false); if (e.message === 'cancelled'){ setProgress(0, 'Cancelled'); try{ localStorage.removeItem('f3d_job'); }catch(_){} } else toast('Could not recover the job: ' + (e.message || e), 9000); }
+  finally{ S.busy = false; S.jobId = null; S.cancelling = false; genUI(false); }
 }
 
 /* ---------- engines ---------- */
@@ -1758,7 +1827,9 @@ async function imageCloud(src){ // points inside the photo's subject, with a rou
     const th = half[i] * s2 * 0.75, side = Math.random() < 0.62 ? 1 : -1;
     pBase[n*3] = (x + Math.random() - W/2) * s2; pBase[n*3+1] = (H - y + Math.random()) * s2; pBase[n*3+2] = side * th * (0.55 + 0.45 * Math.random());
     const lum = (0.3*d[i*4] + 0.59*d[i*4+1] + 0.11*d[i*4+2]) / 255;
-    pCol[n*3] = pCol[n*3+1] = pCol[n*3+2] = 0.55 + 0.45 * lum;
+    const h = 1 - y / H, sh = 0.5 + 0.5 * lum;                       // aurora tint by height, shaded by the photo
+    const c0 = h < 0.5 ? [0.22, 0.88, 0.82] : [0.18, 0.61, 1.0], c1 = h < 0.5 ? [0.18, 0.61, 1.0] : [1.0, 0.48, 0.35], f = h < 0.5 ? h * 2 : (h - 0.5) * 2;
+    for (let q = 0; q < 3; q++) pCol[n*3+q] = (c0[q] + (c1[q] - c0[q]) * f) * sh + 0.25 * lum;
   }
   return true;
 }
@@ -1819,7 +1890,7 @@ const logo3d = new THREE.Group(); scene.add(logo3d);
   const R = 0.42, gap = 0.035, depth = 0.08;
   const P = k => new THREE.Vector2(Math.cos(Math.PI/2 + k*Math.PI/3) * R, Math.sin(Math.PI/2 + k*Math.PI/3) * R);
   const C = new THREE.Vector2(0, 0);
-  [[0, 1, 2, 0xff7d4d], [2, 3, 4, 0xe2501f], [4, 5, 0, 0xb83a14]].forEach(([a, b, c, col]) => {
+  [[0, 1, 2, 0x5eead4], [2, 3, 4, 0x2f8bff], [4, 5, 0, 0x3949c9]].forEach(([a, b, c, col]) => {
     const pts = [C, P(a), P(b), P(c)];
     const mid = pts.reduce((m, p) => m.add(p.clone()), new THREE.Vector2()).multiplyScalar(1 / 4);
     const shrink = pts.map(p => p.clone().sub(mid).multiplyScalar(1 - gap / R * 1.6).add(mid));
@@ -2009,7 +2080,7 @@ $('exPng').addEventListener('click', screenshot);
 /* ================= generate (all engines) ================= */
 async function generate(){
   if (!S.file || S.busy) return;
-  S.busy = true; $('go').disabled = true; closePops();
+  S.busy = true; S.jobId = null; S.cancelling = false; genUI(true); closePops();
   const engine = $('engine').value;
   const opts = {subject:S.subject, mode:S.mode, quality:$('quality').value, texture:$('texture').checked, seed:+$('seed').value || 0, maxObjects:+$('maxObj').value || 6};
   startCloud(); waitTile(true);
@@ -2017,18 +2088,20 @@ async function generate(){
     let obj, glbUrl = null, cloudMesh = null, usedEngine = engine;
     let srvBlob = null;
     let srvJob = null;
-    if (engine === 'server') ({obj, glbUrl, blob: srvBlob, job: srvJob} = await generateApi(opts));
+    if (engine === 'server') ({obj, glbUrl, blob: srvBlob, job: srvJob} = await cancellable(generateApi(opts)));
     else if (engine === 'cloud'){
-      try{ let via; ({obj, glbUrl, cloudMesh, via} = await generateCloud(opts)); S.lastVia = via; }
+      try{ let via; ({obj, glbUrl, cloudMesh, via} = await cancellable(generateCloud(opts))); S.lastVia = via; }
       catch(ce){
         S.lastVia = null;
+        if (ce.message === 'cancelled') throw ce;
         const pick = await askChoice((ce.quota ? 'The free Hugging Face GPU allowance is used up for today' + ($('hfToken').value.trim() ? '.' : ' (no account connected: about 2 minutes a day).') : 'The cloud models failed.') + ' Details: ' + ce.message);
         if (pick !== 'quick') throw new Error('cancelled');
-        usedEngine = 'local'; obj = await generateLocalAI(opts);
+        usedEngine = 'local'; obj = await cancellable(generateLocalAI(opts));
       }
     }
-    else if (engine === 'local') obj = await generateLocalAI(opts);
-    else obj = await generateDemo(opts);
+    else if (engine === 'local') obj = await cancellable(generateLocalAI(opts));
+    else obj = await cancellable(generateDemo(opts));
+    if (S.cancelling) throw new Error('cancelled');
     stopCloud(); waitTile(false);
     showModel(obj); setLayer(100);
     const blob = srvBlob || (glbUrl ? await fetch(glbUrl).then(r => r.blob()).catch(() => null) : null);
@@ -2042,12 +2115,12 @@ async function generate(){
     stopCloud(); waitTile(false);
     const msg = String(e && e.message ? e.message : e);
     setProgress(0, 'Failed');
-    if (msg === 'cancelled') setProgress(0, 'Cancelled');
+    if (msg === 'cancelled'){ setProgress(0, 'Cancelled'); toast('Generation cancelled.', 3500); }
     else if (engine === 'cloud' && /quota|GPU/i.test(msg)) toast('Free cloud GPU limit reached. Add a free Hugging Face token (Model → AI engine), try later, or use Quick Mesh.', 9000);
     else toast('Generation failed: ' + msg, 15000);
     if (e && e.server){ $('engineNote').textContent = 'Your GPU server reported: ' + msg + ' · Open the Colab tab and run step 5 (server log) for the full details.'; openTool('model'); }
   }finally{
-    S.busy = false; $('go').disabled = !S.file;
+    S.busy = false; S.jobId = null; S.cancelling = false; S.cancelFn = null; genUI(false);
   }
 }
 
@@ -2145,7 +2218,7 @@ $('retoGo').addEventListener('click', async () => {
 /* ================= Smart UV (box projection) ================= */
 const checkerTex = (() => {
   const cv = document.createElement('canvas'); cv.width = cv.height = 512; const g = cv.getContext('2d');
-  for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++){ g.fillStyle = (x + y) % 2 ? '#2b2f37' : '#ffcf3d'; g.fillRect(x*64, y*64, 64, 64); g.fillStyle = (x + y) % 2 ? '#ffcf3d' : '#2b2f37'; g.font = 'bold 20px Inter'; g.fillText(String.fromCharCode(65 + y) + (x + 1), x*64 + 18, y*64 + 40); }
+  for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++){ g.fillStyle = (x + y) % 2 ? '#2b2f37' : '#38e1d0'; g.fillRect(x*64, y*64, 64, 64); g.fillStyle = (x + y) % 2 ? '#38e1d0' : '#2b2f37'; g.font = 'bold 20px Inter'; g.fillText(String.fromCharCode(65 + y) + (x + 1), x*64 + 18, y*64 + 40); }
   const t = new THREE.CanvasTexture(cv); t.encoding = THREE.sRGBEncoding; return t;
 })();
 const checkerMat = new THREE.MeshStandardMaterial({map:checkerTex, roughness:0.8, side:THREE.DoubleSide, clippingPlanes:[clip]});

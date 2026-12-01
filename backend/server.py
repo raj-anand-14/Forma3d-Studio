@@ -50,10 +50,22 @@ def _update(job_id: str, **kw):
         jobs[job_id].update(kw)
 
 
+class Cancelled(Exception):
+    pass
+
+
+cancelled: set[str] = set()
+
+
 def _run(job_id: str, params: dict):
     def progress(pct: float, stage: str):
+        if job_id in cancelled:  # stops at the next step the engine reports
+            raise Cancelled()
         _update(job_id, progress=round(pct, 1), stage=stage, status="running")
 
+    if job_id in cancelled:
+        _update(job_id, status="cancelled", stage="Cancelled")
+        return
     try:
         out_path = OUT / f"{job_id}.glb"
         engine.warning = None
@@ -78,6 +90,9 @@ def _run(job_id: str, params: dict):
         _update(job_id, status="done", progress=100, stage="Done", result_url=f"/api/files/{out_path.name}",
                 warning=getattr(engine, "warning", None), **extra)
     except Exception as e:  # report the failure to the UI, with the cause, and log the full traceback
+        if job_id in cancelled:
+            _update(job_id, status="cancelled", stage="Cancelled")
+            return
         traceback.print_exc()
         tb = traceback.format_exc().strip().splitlines()
         where = next((l.strip() for l in reversed(tb) if l.strip().startswith("File ")), "")
@@ -229,6 +244,24 @@ def job(job_id: str):
     if not j:
         raise HTTPException(404, "Unknown job")
     return j
+
+
+@app.post("/api/jobs/{job_id}/cancel")
+def cancel(job_id: str):
+    """Stop a queued or running generation (the GPU is freed within seconds)."""
+    with lock:
+        j = jobs.get(job_id)
+        if not j:
+            raise HTTPException(404, "Unknown job")
+        if j["status"] in ("done", "failed", "cancelled"):
+            return {"status": j["status"]}
+        cancelled.add(job_id)
+        was = j["status"]
+        if was == "queued":
+            j.update(status="cancelled", stage="Cancelled")
+    if was == "running" and hasattr(engine, "cancel"):
+        engine.cancel()
+    return {"status": "cancelling" if was == "running" else "cancelled"}
 
 
 @app.get("/api/files/{name}")

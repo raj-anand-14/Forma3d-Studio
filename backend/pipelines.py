@@ -287,7 +287,7 @@ class HunyuanEngine:
         """Run paint_worker.py; True on success, else sets self.warning and returns False."""
         import subprocess
         worker = Path(__file__).with_name("paint_worker.py")
-        proc = subprocess.Popen([sys.executable, "-u", str(worker)] + args,
+        proc = self._proc = subprocess.Popen([sys.executable, "-u", str(worker)] + args,
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env)
         tail = []
         for line in proc.stdout:
@@ -526,6 +526,13 @@ class HunyuanEngine:
         return px if ready and ready[-1].strip() == "PIXAL3D READY" else None
 
     _px_deps_ok = False
+    _proc = None
+
+    def cancel(self):
+        """Stop the helper process (painting or Pixal3D) of the running job, if any."""
+        p = self._proc
+        if p is not None and p.poll() is None:
+            p.kill()
 
     def _pixal_deps(self, px, progress):
         """Pixal3D's environment needs huggingface_hub < 1.0 (transformers 4.x); a later pip install can
@@ -564,7 +571,7 @@ class HunyuanEngine:
         self.shape = self.rembg = None
         self._free()
         worker = Path(__file__).with_name("pixal_worker.py")
-        proc = subprocess.Popen([os.path.join(px, "env", "bin", "python"), "-u", str(worker), str(work_dir / "pixal_jobs.json")],
+        proc = self._proc = subprocess.Popen([os.path.join(px, "env", "bin", "python"), "-u", str(worker), str(work_dir / "pixal_jobs.json")],
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env)
         n, tail = len(jobs), []
         stages = {"[Pipeline] Loading": "loading Pixal3D", "[MoGe-2]": "estimating the camera", "[Inference] Running": "generating 3D",
