@@ -2,9 +2,11 @@
 
     exec(open('/kaggle/working/Forma3d-Studio/kaggle/tunnel.py').read())
 """
-import os, re, subprocess, time, urllib.request
+import os, re, sys, subprocess, time, urllib.request
 from IPython.display import HTML, display
-CF = '/kaggle/working/cloudflared'
+W = '/kaggle/working' if os.path.isdir('/kaggle/working') else '/content'
+PLATFORM = 'kaggle' if W == '/kaggle/working' else 'colab'
+CF = W + '/cloudflared'
 subprocess.run(['pkill', '-f', '[c]loudflared tunnel'])  # re-running this cell replaces the old tunnel
 time.sleep(2)
 if not os.path.exists(CF):
@@ -12,18 +14,18 @@ if not os.path.exists(CF):
     os.chmod(CF, 0o755)
 public = None
 for attempt in range(4):  # Cloudflare sometimes refuses quick tunnels for a minute ("429 Too Many Requests")
-    log = open('/kaggle/working/tunnel.log', 'w')
+    log = open(W + '/tunnel.log', 'w')
     tunnel = subprocess.Popen([CF, 'tunnel', '--url', 'http://localhost:8000', '--no-autoupdate'],
                               stdout=log, stderr=subprocess.STDOUT, start_new_session=True)  # survives interrupts
     for _ in range(30):
         time.sleep(2)
-        m = re.search(r'https://[a-z0-9-]+\.trycloudflare\.com', open('/kaggle/working/tunnel.log').read())
+        m = re.search(r'https://[a-z0-9-]+\.trycloudflare\.com', open(W + '/tunnel.log').read())
         if m or tunnel.poll() is not None:
             break
     if m:
         public = m.group(0); break
     tunnel.kill()
-    print('Cloudflare did not give a link yet:', open('/kaggle/working/tunnel.log').read().strip().splitlines()[-1:])
+    print('Cloudflare did not give a link yet:', open(W + '/tunnel.log').read().strip().splitlines()[-1:])
     print(f'retrying in {30 * (attempt + 1)} s ...'); time.sleep(30 * (attempt + 1))
 if not public:
     raise SystemExit('No tunnel link from Cloudflare. Wait a few minutes and run this cell again.')
@@ -42,4 +44,9 @@ if ok:
                  f'<p>The top-right status in the studio should say <b>GPU server: hunyuan</b>. Or paste <code>{public}</code> into Settings → Your GPU server → Connect.</p>'))
 else:
     print('The tunnel did not answer yet. Run this cell again.')
+if ok:
+    try:
+        sys.path.insert(0, W + '/Forma3d-Studio/kaggle'); import publish_url; publish_url.publish(PLATFORM, public)
+    except Exception as e:
+        print('publish skipped:', e)
 print(studio)

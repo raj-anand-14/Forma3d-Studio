@@ -1301,6 +1301,33 @@ function useServer(j){
   setEngineUI(); syncTabsServer(); syncPeopleRow();
   setTimeout(resumeJob, 500);
 }
+
+/* ---- GPU failover: servers.json in the repo lists the Kaggle and Colab links; use the first one that answers ---- */
+async function registryServers(){
+  let reg = null;
+  for (const u of ['https://api.github.com/repos/raj-anand-14/Forma3d-Studio/contents/servers.json?ref=main', 'https://raw.githubusercontent.com/raj-anand-14/Forma3d-Studio/main/servers.json?t=' + Date.now()]){
+    try{
+      const r = await fetch(u, {cache:'no-store', headers: u.includes('api.github') ? {Accept:'application/vnd.github.raw+json'} : {}});
+      if (r.ok){ reg = await r.json(); break; }
+    }catch(_){}
+  }
+  return Object.entries(reg || {}).filter(([k, v]) => v && /^https:\/\//.test(v.url)).sort((a, b) => (b[1].t || 0) - (a[1].t || 0)).map(([k, v]) => ({name:k, url:v.url.replace(/\/$/, '')}));
+}
+async function failover(skip){
+  for (const s of await registryServers()){
+    if (s.url === skip) continue;
+    try{ const j = await healthOf(s.url); API = s.url; try{ localStorage.setItem('f3d_server', s.url); }catch(_){} useServer(j); toast('Switched to your ' + s.name + ' GPU server.', 6000); return true; }catch(_){}
+  }
+  return false;
+}
+async function ensureServer(){
+  if (!S.api) return false;
+  try{ await healthOf(API); return true; }catch(_){}
+  S.api = false; $('dot').classList.remove('on'); $('modeTxt').textContent = 'GPU server stopped · looking for another…';
+  if (await failover(API)) return true;
+  $('modeTxt').textContent = 'GPU server unreachable · tap to retry';
+  return false;
+}
 async function detect(){
   let saved = null; try{ saved = localStorage.getItem('f3d_engine'); }catch(_){}
   const remote = /^https?:\/\//.test(API);
@@ -1311,6 +1338,7 @@ async function detect(){
     try{ const j = await healthOf(API); useServer(j); if (remote) toast('Connected to your GPU server (' + String(j.engine) + '). HD Model now uses it.', 6000); return; }
     catch(e){ if (i < tries) await sleep(4000); else S.lastServerError = String(e.message || e); }
   }
+  if (await failover(remote ? API : '')) return;
   S.api = false;
   if (saved && saved !== 'server') $('engine').value = saved;
   $('dot').classList.add('on');
@@ -2259,6 +2287,7 @@ $('exPng').addEventListener('click', screenshot);
 async function generate(){
   if (!S.file || S.busy) return;
   S.busy = true; S.jobId = null; S.cancelling = false; genUI(true); closePops();
+  if (S.api && !(await ensureServer())){ toast('Your GPU server stopped and no other GPU is online. Start the Kaggle or Colab notebook.', 8000); S.busy = false; genUI(false); return; }
   const engine = $('engine').value;
   if (engine === 'server' && S.api && !(await confirmPeople())){ S.busy = false; genUI(false); return; }
   const opts = {subject:S.subject, mode:S.mode, quality:$('quality').value, texture:$('texture').checked, seed:+$('seed').value || 0, maxObjects:+$('maxObj').value || 6};
