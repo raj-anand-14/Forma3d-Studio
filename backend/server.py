@@ -134,6 +134,8 @@ async def _read_limited(f: UploadFile) -> bytes:
 @app.get("/api/health")
 def health():
     info = {"engine": engine.name, "models": ["hunyuan"] + (["pixal3d"] if getattr(engine, "pixal_dir", lambda: None)() else [])}
+    with lock:
+        info["busy"] = any(j.get("status") in ("queued", "running") for j in jobs.values())
     info["hd_input"] = os.path.exists(os.environ.get("FORMA3D_ESRGAN", "RealESRGAN_x4plus.pth"))
     try:
         import torch
@@ -209,6 +211,56 @@ async def generate(
         jobs[job_id] = {"status": "queued", "progress": 0, "stage": "Queued", "result_url": None, "error": None, "warning": None}
     pool.submit(_run, job_id, params)
     return {"job_id": job_id}
+
+
+def _run_person(job_id: str, params: dict):
+    """One person of a group photo, built for another Forma3D server (the Kaggle <-> Colab pair)."""
+    def progress(pct: float, stage: str):
+        _update(job_id, progress=round(pct, 1), stage=stage, status="running")
+    try:
+        from PIL import Image
+        d = params["dir"]
+        engine.warning = None
+        engine._tex8k = params["tex8k"]
+        res = engine.build_person(Image.open(d / "comp.png"), Image.open(d / "vis.png"), target=params["target"],
+                                  huge=params["huge"], split=params["split"], octree=params["octree"], seed=params["seed"],
+                                  texture=params["texture"], work_dir=d, tag="person", progress=progress)
+        out = OUT / f"{job_id}.glb"
+        import shutil
+        shutil.copyfile(res, out)
+        _update(job_id, status="done", progress=100, stage="Done", result_url=f"/api/files/{out.name}", warning=engine.warning)
+    except Exception as e:
+        traceback.print_exc()
+        _update(job_id, status="failed", error=f"{type(e).__name__}: {e}"[:600], stage="Failed")
+
+
+@app.post("/api/person")
+async def person(comp: UploadFile = File(...), vis: UploadFile = File(...), target: int = Form(...), huge: bool = Form(False),
+                 split: int = Form(4), octree: int = Form(512), seed: int = Form(42), texture: bool = Form(True),
+                 tex8k: bool = Form(False)):
+    """Build one person of a group photo (shape + texture + detail) for another server; poll /api/jobs/{id}."""
+    if not hasattr(engine, "build_person"):
+        raise HTTPException(501, f"The {engine.name} engine can't build people")
+    job_id = uuid.uuid4().hex[:12]
+    d = OUT / job_id
+    d.mkdir()
+    (d / "comp.png").write_bytes(await _read_limited(comp))
+    (d / "vis.png").write_bytes(await _read_limited(vis))
+    params = dict(dir=d, target=max(1000, min(5_000_000, target)), huge=huge, split=max(1, min(16, split)),
+                  octree=max(256, min(768, octree)), seed=seed, texture=texture, tex8k=tex8k)
+    with lock:
+        jobs[job_id] = {"status": "queued", "progress": 0, "stage": "Queued", "result_url": None, "error": None, "warning": None}
+    pool.submit(_run_person, job_id, params)
+    return {"job_id": job_id}
+
+
+@app.post("/api/self")
+async def set_self(body: dict):
+    """The notebook tells the server its own public link, so it never picks itself as the second GPU."""
+    u = str(body.get("url", ""))
+    if u.startswith("https://") and hasattr(engine, "self_url"):
+        engine.self_url = u
+    return {"ok": True}
 
 
 def _hints(text):

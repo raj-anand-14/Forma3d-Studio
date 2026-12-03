@@ -561,6 +561,11 @@ class HunyuanEngine:
             crops.append(box)
         areas = np.array([f.sum() for f in fulls], float)
         share = areas / areas.sum()
+        peers = self._peers() if n >= 2 else []
+        if peers:  # a second GPU (Kaggle <-> Colab) is online: build half of the people there, in parallel
+            return self._people_parallel(peers, comps, viss, fulls, crops, order, faces=faces, share=share, huge=huge, split=split,
+                                         octree=octree, seed=seed, texture=texture, work_dir=work_dir, output_path=output_path,
+                                         progress=progress)
         meshes, denses = [], []
         for i in range(n):
             progress(25 + int(30 * i / n), f"Generating shape: person {i + 1} of {n}")
@@ -609,6 +614,158 @@ class HunyuanEngine:
             part = trimesh.load(src, force="mesh", process=False)
             part.apply_transform(mats[i])
             scene.add_geometry(part, node_name=f"person_{i + 1}", geom_name=f"person_{i + 1}")
+        scene.export(str(output_path), file_type="glb", include_normals=True)
+        progress(94, "Exporting GLB")
+
+    # ---------------- two GPUs: build half of a group photo's people on the other server ----------------
+    self_url = None  # this server's public link (set by kaggle/tunnel.py), so it never picks itself as the peer
+
+    def _peers(self):
+        """Other Forma3D servers (the Kaggle <-> Colab pair, listed in servers.json) that are online and idle."""
+        import json
+        import time
+        import urllib.request
+        if os.environ.get("FORMA3D_PEERS", "1") == "0":
+            return []
+        hdr = {"User-Agent": "Mozilla/5.0"}
+        try:
+            url = f"https://raw.githubusercontent.com/raj-anand-14/Forma3d-Studio/main/servers.json?t={int(time.time())}"
+            reg = json.loads(urllib.request.urlopen(urllib.request.Request(url, headers=hdr), timeout=15).read())
+        except Exception as e:
+            print("[forma3d] no server list, building everything here:", repr(e), flush=True)
+            return []
+        found = []
+        for name, v in reg.items():
+            u = str((v or {}).get("url", "")).rstrip("/")
+            if not u.startswith("https://") or u == (self.self_url or "").rstrip("/") or time.time() - float(v.get("t", 0)) > 14 * 3600:
+                continue
+            try:
+                h = json.loads(urllib.request.urlopen(urllib.request.Request(u + "/api/health", headers=hdr), timeout=10).read())
+                if h.get("engine") == "hunyuan" and not h.get("busy"):
+                    found.append(u)
+                    print(f"[forma3d] second GPU online: {name} ({h.get('gpu', '?')})", flush=True)
+            except Exception:
+                pass
+        return found
+
+    def build_person(self, comp, vis, *, target, huge, split, octree, seed, texture, work_dir, tag, progress=lambda p, s: None):
+        """One person, start to finish: shape, texture, extra detail. Returns the path of the finished GLB."""
+        import json
+        from hy3dgen.shapegen import DegenerateFaceRemover, FaceReducer, FloaterRemover
+        work_dir = Path(work_dir)
+        work_dir.mkdir(parents=True, exist_ok=True)
+        self._load_shape()
+        mesh, used = self._shape(comp, octree, seed)
+        mesh = DegenerateFaceRemover()(FloaterRemover()(mesh))
+        dense = mesh if huge else None
+        low = FaceReducer()(mesh, max_facenum=-(-target // split) if huge else target)
+        shape = work_dir / f"{tag}_shape.glb"
+        low.export(str(shape))
+        comp.save(work_dir / f"{tag}.png")
+        vis.save(work_dir / f"{tag}_visible.png")
+        out = work_dir / f"{tag}_textured.glb"
+        src = str(shape)
+        if texture:
+            jobfile = work_dir / f"{tag}_paint.json"
+            jobfile.write_text(json.dumps([{"mesh": str(shape), "image": str(work_dir / f"{tag}.png"),
+                                            "photo": str(work_dir / f"{tag}_visible.png"), "out": str(out)}]))
+            if self._run_paint([str(jobfile)], self._paint_env(self._tex_size(huge)), progress, total=1) and out.exists():
+                src = str(out)
+        if huge and dense is not None:
+            from densify import densify
+            dst = work_dir / f"{tag}_dense.glb"
+            try:
+                if densify(src, dense, str(dst), target):
+                    src = str(dst)
+            except Exception as e:
+                print("[forma3d] densify failed:", repr(e), flush=True)
+                self.warning = (self.warning + " | " if self.warning else "") + f"Could not add the extra detail ({e})."
+        return Path(src)
+
+    def _remote_person(self, url, comp, vis, *, target, huge, split, octree, seed, texture, work_dir, tag):
+        """Ask another Forma3D server to build one person; returns the local path of the GLB it made."""
+        import io
+        import time
+        import requests
+        hdr = {"User-Agent": "Mozilla/5.0"}
+
+        def png(im):
+            b = io.BytesIO()
+            im.save(b, "PNG")
+            b.seek(0)
+            return b
+        r = requests.post(url + "/api/person", headers=hdr, timeout=180,
+                          files={"comp": ("comp.png", png(comp), "image/png"), "vis": ("vis.png", png(vis), "image/png")},
+                          data={"target": int(target), "huge": str(bool(huge)).lower(), "split": int(split), "octree": int(octree),
+                                "seed": int(seed), "texture": str(bool(texture)).lower(),
+                                "tex8k": str(bool(getattr(self, "_tex8k", False))).lower()})
+        r.raise_for_status()
+        jid = r.json()["job_id"]
+        t0, bad = time.time(), 0
+        while time.time() - t0 < 5400:
+            time.sleep(4)
+            try:
+                j = requests.get(f"{url}/api/jobs/{jid}", headers=hdr, timeout=30).json()
+                bad = 0
+            except Exception:
+                bad += 1  # the free tunnels drop the odd request
+                if bad > 10:
+                    raise
+                continue
+            if j.get("status") == "done":
+                break
+            if j.get("status") in ("failed", "cancelled"):
+                raise RuntimeError(j.get("error") or j["status"])
+        else:
+            raise TimeoutError("the other GPU took too long")
+        g = requests.get(url + j["result_url"], headers=hdr, timeout=900)
+        g.raise_for_status()
+        path = Path(work_dir) / f"{tag}_remote.glb"
+        path.write_bytes(g.content)
+        return path
+
+    def _people_parallel(self, peers, comps, viss, fulls, crops, order, *, faces, share, huge, split, octree, seed, texture,
+                         work_dir, output_path, progress):
+        import threading
+        from group import camera_sign, place
+        n = len(comps)
+        work_dir = Path(work_dir)
+        kw = lambda i: dict(target=max(20_000, int(faces * share[i])), huge=huge, split=split, octree=octree, seed=seed,
+                            texture=texture, work_dir=work_dir, tag=f"person{i + 1}")
+        remote = {i: peers[k % len(peers)] for k, i in enumerate(j for j in range(n) if j % 2 == 1)}
+        local = [i for i in range(n) if i not in remote]
+        print(f"[forma3d] two GPUs: people {[i + 1 for i in local]} here, {[i + 1 for i in remote]} on {sorted(set(remote.values()))}", flush=True)
+        results, errs = {}, {}
+
+        def far(i):
+            try:
+                results[i] = self._remote_person(remote[i], comps[i], viss[i], **kw(i))
+            except Exception as e:
+                errs[i] = e
+        threads = [threading.Thread(target=far, args=(i,), daemon=True) for i in remote]
+        for t in threads:
+            t.start()
+        for k, i in enumerate(local):
+            progress(25 + int(55 * k / len(local)), f"Building person {i + 1} of {n} (the other people are built on a second GPU)")
+            results[i] = self.build_person(comps[i], viss[i], **kw(i))
+        progress(82, "Waiting for the second GPU")
+        for t in threads:
+            t.join()
+        for i in remote:
+            if i not in results:  # the other server failed or went away: build that person here
+                print(f"[forma3d] second GPU failed for person {i + 1} ({errs.get(i)!r}); building it here", flush=True)
+                progress(84, f"Second GPU unavailable: building person {i + 1} here")
+                results[i] = self.build_person(comps[i], viss[i], **kw(i))
+        progress(92, "Placing the people as in the photo")
+        parts = [trimesh.load(str(results[i]), force="mesh", process=False) for i in range(n)]
+        x0, y0, x1, y1 = crops[0]
+        sign, fit = camera_sign(parts[0], fulls[0][y0:y1, x0:x1])
+        mats = place(parts, fulls, order, sign)
+        print(f"[forma3d] camera side {sign:+d} (outline fit {fit:.0%}), front-to-back order {order}", flush=True)
+        scene = trimesh.Scene()
+        for i in range(n):
+            parts[i].apply_transform(mats[i])
+            scene.add_geometry(parts[i], node_name=f"person_{i + 1}", geom_name=f"person_{i + 1}")
         scene.export(str(output_path), file_type="glb", include_normals=True)
         progress(94, "Exporting GLB")
 

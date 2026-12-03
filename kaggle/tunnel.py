@@ -2,7 +2,7 @@
 
     exec(open('/kaggle/working/Forma3d-Studio/kaggle/tunnel.py').read())
 """
-import os, re, sys, subprocess, time, urllib.request
+import json, os, re, sys, subprocess, time, urllib.request
 from IPython.display import HTML, display
 W = '/kaggle/working' if os.path.isdir('/kaggle/working') else '/content'
 PLATFORM = 'kaggle' if W == '/kaggle/working' else 'colab'
@@ -45,6 +45,11 @@ if ok:
 else:
     print('The tunnel did not answer yet. Run this cell again.')
 if ok:
+    try:
+        urllib.request.urlopen(urllib.request.Request('http://localhost:8000/api/self', data=json.dumps({'url': public}).encode(),
+                                                       headers={'Content-Type': 'application/json'}), timeout=10)
+    except Exception as e:
+        print('could not tell the server its own link:', e)
     try:
         sys.path.insert(0, W + '/Forma3d-Studio/kaggle'); import publish_url; publish_url.publish(PLATFORM, public)
     except Exception as e:
