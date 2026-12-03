@@ -9,8 +9,14 @@ import urllib.request
 
 W = '/kaggle/working' if os.path.isdir('/kaggle/working') else '/content'
 gpus = subprocess.run(['nvidia-smi', '-L'], capture_output=True, text=True).stdout.count('GPU ')
+ram_gb = int(next((l.split()[1] for l in open('/proc/meminfo') if l.startswith('MemTotal')), '0')) / 1048576
+# Colab's free 12.7 GB of RAM is too little for the full model's weights (the server got killed while loading);
+# the mini-turbo model is Tencent's low-RAM variant. Kaggle (~30 GB) keeps the full model.
+HY_MODEL, HY_SUB = ('tencent/Hunyuan3D-2', 'hunyuan3d-dit-v2-0-turbo') if ram_gb >= 20 else \
+                   ('tencent/Hunyuan3D-2mini', 'hunyuan3d-dit-v2-mini-turbo')
+print(f'RAM {ram_gb:.0f} GB -> shape model {HY_MODEL}/{HY_SUB}')
 env = dict(os.environ, FORMA3D_ENGINE='hunyuan', PYTHONPATH=W + '/Hunyuan3D-2', FORMA3D_CORS='*',
-           HY_MODEL='tencent/Hunyuan3D-2', HY_SUBFOLDER='hunyuan3d-dit-v2-0-turbo',
+           HY_MODEL=HY_MODEL, HY_SUBFOLDER=HY_SUB,
            FORMA3D_PAINT_SUBFOLDER='hunyuan3d-paint-v2-0', FORMA3D_FRONT_WEIGHT='2.0',
            FORMA3D_SUPERRES='esrgan', FORMA3D_ESRGAN=W + '/RealESRGAN_x4plus.pth',
            PX_DIR=W + '/px')
