@@ -244,7 +244,12 @@ async def people(image: UploadFile = File(...), hints: str = Form(""), max_peopl
     finally:
         tmp.unlink(missing_ok=True)
     if not masks:
-        return {"people": 0, "labels": None}
+        try:
+            import group
+            why = group.LAST_DETECT
+        except Exception:
+            why = ""
+        return {"people": 0, "labels": None, "why": why}
     lab = np.zeros(masks[0].shape, np.uint8)
     for i, m in enumerate(masks):
         lab[m] = i + 1

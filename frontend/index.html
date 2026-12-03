@@ -740,7 +740,7 @@ async function fetchPeople(){
     const r = await fetchRetry(API + '/api/people', {method:'POST', body:fd}, 'Finding people', 2);
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
     const j = await r.json();
-    S.peopleN = j.people;
+    S.peopleN = j.people; S.peopleWhy = j.why || '';
     S.peopleLab = null; S.peopleLabUrl = j.people >= 2 ? j.labels : null;
     if (j.labels){ const im = new Image(); await new Promise((ok, no) => { im.onload = ok; im.onerror = no; im.src = j.labels; }); S.peopleLab = im; }
     if (S.peopleSel > Math.max(1, S.peopleN)) S.peopleSel = 1;
@@ -750,7 +750,7 @@ async function fetchPeople(){
 }
 function peopleChips(){
   const box = $('peopleChips'); box.innerHTML = '';
-  if (!S.peopleN || S.peopleN < 2){ box.innerHTML = '<span class="note" style="color:#e7e4ff">Only one subject found, so this photo is built as one model.</span>'; return; }
+  if (!S.peopleN || S.peopleN < 2){ box.innerHTML = '<span class="note" style="color:#e7e4ff">Only one subject found, so this photo is built as one model.</span>' + (S.peopleWhy ? '<br><span class="note">' + S.peopleWhy + '</span>' : ''); return; }
   for (let i = 1; i <= S.peopleN; i++){
     const b = document.createElement('button'); b.type = 'button'; b.setAttribute('aria-pressed', i === S.peopleSel);
     b.innerHTML = '<span style="display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;background:rgb(' + PCOL[(i-1) % 6] + ')"></span>Person ' + i;
@@ -2287,11 +2287,12 @@ $('exPng').addEventListener('click', screenshot);
 async function generate(){
   if (!S.file || S.busy) return;
   S.busy = true; S.jobId = null; S.cancelling = false; genUI(true); closePops();
-  if (S.api && !(await ensureServer())){ toast('Your GPU server stopped and no other GPU is online. Start the Kaggle or Colab notebook.', 8000); S.busy = false; genUI(false); return; }
+  setProgress(0, 'Starting…'); startCloud();  // the 3D view points start at once, also while people are being checked
+  if (S.api && !(await ensureServer())){ toast('Your GPU server stopped and no other GPU is online. Start the Kaggle or Colab notebook.', 8000); S.busy = false; genUI(false); stopCloud(); return; }
   const engine = $('engine').value;
-  if (engine === 'server' && S.api && !(await confirmPeople())){ S.busy = false; genUI(false); return; }
+  if (engine === 'server' && S.api && !(await confirmPeople())){ S.busy = false; genUI(false); stopCloud(); return; }
   const opts = {subject:S.subject, mode:S.mode, quality:$('quality').value, texture:$('texture').checked, seed:+$('seed').value || 0, maxObjects:+$('maxObj').value || 6};
-  startCloud(); waitTile(true);
+  waitTile(true);
   try{
     let obj, glbUrl = null, cloudMesh = null, usedEngine = engine;
     let srvBlob = null;

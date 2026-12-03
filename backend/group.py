@@ -116,6 +116,9 @@ def enhance(rgb, alpha=None, log=print):
     return (out * 255).astype(np.uint8), True
 
 
+LAST_DETECT = ''  # what the person detector saw in the last call, so the studio can say why it found fewer than two
+
+
 def split_people(rgba, max_people=4, min_score=0.6, min_area=0.04, device=None, hints=()):
     """Return a list of person masks (bool HxW, largest first) that tile the subject's alpha, or [] if the
     image holds fewer than two people. Each subject pixel goes to the person with the highest mask score.
@@ -132,6 +135,9 @@ def split_people(rgba, max_people=4, min_score=0.6, min_area=0.04, device=None, 
         x = torch.from_numpy(rgb).permute(2, 0, 1).float().div(255).to(device)
         out = _detector(device)([x])[0]
     keep = (out["labels"] == 1) & (out["scores"] >= min_score)
+    global LAST_DETECT
+    seen = [round(float(v), 2) for v, l in zip(out["scores"], out["labels"]) if int(l) == 1]
+    LAST_DETECT = f'person detector scores {seen[:6]} (needs two above {min_score})'
     probs = out["masks"][keep][:, 0].float().cpu().numpy()  # N x H x W in [0, 1]
     if len(probs) < 2:
         return []
